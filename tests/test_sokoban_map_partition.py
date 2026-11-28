@@ -20,8 +20,8 @@ TRAIN_CONFIGS = (
     ROOT / "examples/train/sokoban/train_sokoban_vision_sr.yaml",
 )
 VAL_CONFIGS = (
-    ROOT / "examples/train/sokoban/val_sokoban_vision.yaml",
-    ROOT / "examples/train/sokoban/val_sokoban_vision_sr.yaml",
+    ROOT / "examples/train/sokoban/test_sokoban_vision.yaml",
+    ROOT / "examples/train/sokoban/test_sokoban_vision_sr.yaml",
 )
 
 

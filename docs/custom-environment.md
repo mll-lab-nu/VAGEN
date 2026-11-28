@@ -54,7 +54,7 @@ Prepare training and validation configs:
 You can follow the Sokoban examples as templates:
 
 * [`examples/train/sokoban/train_sokoban_vision.yaml`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/train_sokoban_vision.yaml)
-* [`examples/train/sokoban/val_sokoban_vision.yaml`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/val_sokoban_vision.yaml)
+* [`examples/train/sokoban/test_sokoban_vision.yaml`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/test_sokoban_vision.yaml)
 
 ## Step 4: Create a Training Script
 

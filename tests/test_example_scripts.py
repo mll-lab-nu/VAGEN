@@ -222,7 +222,7 @@ def test_the_state_reward_example_owns_the_judge_lifecycle():
     assert "/health" in text
     assert "trap cleanup_judge EXIT" in text
     assert "train_sokoban_vision_sr.yaml" in text
-    assert "val_sokoban_vision_sr.yaml" in text
+    assert "test_sokoban_vision_sr.yaml" in text
 
 
 def test_sokoban_bi_level_state_reward_script_uses_validated_defaults():
@@ -248,7 +248,7 @@ def test_sokoban_state_reward_example_uses_the_small_shaping_budget():
     """State and format shaping stay small relative to the success reward."""
     import yaml
 
-    for name in ("train_sokoban_vision_sr.yaml", "val_sokoban_vision_sr.yaml"):
+    for name in ("train_sokoban_vision_sr.yaml", "test_sokoban_vision_sr.yaml"):
         path = os.path.join("examples/train/sokoban", name)
         config = yaml.safe_load(open(path))["envs"][0]
         env = config["config"]
@@ -318,7 +318,7 @@ def test_every_seed_a_config_asks_for_resolves_to_data_that_exists(path):
     """★ For a dataset-backed env the seed is an array index, so a range wider than the
     dataset is a crash rather than more variety.
 
-    val_spatial_gym_vision.yaml asked for [1000,1049] to be disjoint from train, and the
+    test_spatial_gym_vision.yaml asked for [1000,1049] to be disjoint from train, and the
     training half asked for [0,49] against a 20-room download. ImageHandler.load_data
     asserts the directory exists, so both failed -- but only once a rollout had started,
     on a box that took minutes to reach that point.
@@ -354,10 +354,10 @@ def test_train_and_val_do_not_share_a_dataset_sample():
 
     by_env = collections.defaultdict(dict)
     for path in DATA_YAMLS:
-        kind = "val" if os.path.basename(path).startswith("val") else "train"
+        kind = "train" if os.path.basename(path).startswith("train") else "val"
         for spec in _dataset_specs(path):
             lo, hi, _ = spec["seed"]
-            by_env[(os.path.dirname(path), spec["name"])][kind] = set(range(lo, hi + 1))
+            by_env[(os.path.dirname(path), spec["name"])].setdefault(kind, set()).update(range(lo, hi + 1))
 
     checked = 0
     for (where, env), halves in by_env.items():

@@ -21,6 +21,9 @@ MODEL=${MODEL:-zai-org/GLM-4.6V-Flash}
 # sglang's VLM embedding cache can serve stale image embeddings after a weight sync.
 export SGLANG_VLM_CACHE_SIZE_MB=${SGLANG_VLM_CACHE_SIZE_MB:-0}
 FULL_DETERMINISM=${FULL_DETERMINISM:-True}
+# The best actor is selected on the dev split, never on test.
+BEST_ACTOR_DATA_SOURCE=${BEST_ACTOR_DATA_SOURCE:-sokoban_dev}
+case "$BEST_ACTOR_DATA_SOURCE" in test|*_test) echo "never select on the test split" >&2; exit 1 ;; esac
 # vLLM <=0.22 applies NeoX-style multimodal RoPE to GLM's GPT-J-style layout, which
 # corrupts every image-conditioned decoder layer (upstream vLLM PR #42765).  The opt-in
 # compatibility hook is loaded in spawned engine processes through verl/sitecustomize.py;
@@ -62,7 +65,8 @@ PYTHONUNBUFFERED=1 python3 -m vagen.training.main \
     actor_rollout_ref.ref.fsdp_config.full_determinism="$FULL_DETERMINISM" \
     critic.fsdp.full_determinism="$FULL_DETERMINISM" \
     data.train_files="$SCRIPTDIR/train_sokoban_vision_glm.yaml" \
-    data.val_files="$SCRIPTDIR/val_sokoban_vision_glm.yaml" \
+    data.val_files="[$SCRIPTDIR/test_sokoban_vision_glm.yaml,$SCRIPTDIR/dev_sokoban_vision_glm.yaml]" \
+    ++trainer.best_actor_data_source="$BEST_ACTOR_DATA_SOURCE" \
     data.apply_chat_template_kwargs.enable_thinking=True \
     actor_rollout_ref.model.path="$MODEL" \
     critic.model.path="$MODEL" \
