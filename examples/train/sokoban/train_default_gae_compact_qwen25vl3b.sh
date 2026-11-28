@@ -15,6 +15,9 @@ MODEL=${MODEL:-Qwen/Qwen2.5-VL-3B-Instruct}
 # sglang's VLM embedding cache can serve stale image embeddings after a weight sync.
 export SGLANG_VLM_CACHE_SIZE_MB=${SGLANG_VLM_CACHE_SIZE_MB:-0}
 FULL_DETERMINISM=${FULL_DETERMINISM:-True}
+# The best actor is selected on the dev split, never on test.
+BEST_ACTOR_DATA_SOURCE=${BEST_ACTOR_DATA_SOURCE:-sokoban_dev}
+case "$BEST_ACTOR_DATA_SOURCE" in test|*_test) echo "never select on the test split" >&2; exit 1 ;; esac
 mkdir -p "$EXPERIMENT_DIR"
 
 # verl is not imported as an installed package; it is a checkout, and it has to come
@@ -77,7 +80,8 @@ PYTHONUNBUFFERED=1 python3 -m vagen.training.main \
     actor_rollout_ref.ref.fsdp_config.full_determinism="$FULL_DETERMINISM" \
     critic.fsdp.full_determinism="$FULL_DETERMINISM" \
     data.train_files="$SCRIPTDIR/train_sokoban_vision.yaml" \
-    data.val_files="$SCRIPTDIR/val_sokoban_vision.yaml" \
+    data.val_files="[$SCRIPTDIR/test_sokoban_vision.yaml,$SCRIPTDIR/dev_sokoban_vision.yaml]" \
+    ++trainer.best_actor_data_source="$BEST_ACTOR_DATA_SOURCE" \
     actor_rollout_ref.model.path="$MODEL" \
     critic.model.path="$MODEL" \
     critic.enable=True \
