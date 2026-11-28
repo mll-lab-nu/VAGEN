@@ -6,7 +6,7 @@ envs:
     # into a fixed dataset. ImageHandler.load_data resolves it as `run{seed:02d}` under
     # data_dir and asserts the directory exists, so the range cannot exceed what was
     # downloaded. yw12356/spatial_gym_dataset ships run00..run19; this takes the first 16
-    # and leaves run16..run19 to val_spatial_gym_vision.yaml.
+    # and leaves run16..run19 to test_spatial_gym_vision.yaml.
     #
     # Third element is 4 rather than 1 because 16 rooms cannot fill n_envs=50 at one use
     # each -- the dataset builder raises "seed range with given limit cannot supply enough

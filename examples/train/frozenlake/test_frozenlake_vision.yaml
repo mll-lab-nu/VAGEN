@@ -1,7 +1,7 @@
 envs:
   - name: FrozenLake
     n_envs: 256
-    data_source: frozenlake
+    data_source: frozenlake_test
     seed: [10001,10256,1]
     max_turns: 5
     response_length_per_turn: 512
@@ -12,7 +12,7 @@ envs:
     # and makes the episode-size warning fire on every run until nobody reads it.
     max_env_response_per_turn: 256
     config:
-      render_mode: text
+      render_mode: vision
       size: 4
       p: 0.8
       is_slippery: false
