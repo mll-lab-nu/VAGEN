@@ -28,12 +28,12 @@ envs:
     seed: [20000, 20127, 1]
     split: test
     max_turns: 5
-    # ★ Both from val_sokoban_vision.yaml. Without response_length_per_turn the
+    # ★ Both from test_sokoban_vision.yaml. Without response_length_per_turn the
     # client falls through to chat_config.max_tokens (1024), i.e. twice what the
     # policy was trained to write in a turn.
     response_length_per_turn: 512
     max_env_response_per_turn: 256
-    # The ceiling above is in real tokens, copied from val_sokoban_vision.yaml. Evaluation
+    # The ceiling above is in real tokens, copied from test_sokoban_vision.yaml. Evaluation
     # measures against it with the served model's own processor -- see `tokenizer:` in
     # vagen/evaluation/README.md, which defaults to backends.<name>.model -- so the two are
     # in the same unit and nothing here needs to name a per-image cost.
@@ -54,7 +54,7 @@ envs:
       # GLM's launcher may use prompt_format=answer when only the action needs markup.
       prompt_format: wm
       # ★ Not the training default (True), and deliberately so -- this is the one field
-      # here that is allowed to differ from val_sokoban_vision.yaml.
+      # here that is allowed to differ from test_sokoban_vision.yaml.
       #
       # Served through an OpenAI-compatible endpoint, this model does not open with
       # `<perception>`; it writes the same sentence untagged and goes straight to
@@ -74,7 +74,7 @@ envs:
       # Malformed but salvageable actions still receive no format reward, so disabling
       # strict execution changes task continuity without weakening format scoring.
       strict_format: false
-      # ★ Both must match val_sokoban_vision.yaml or the eval number is not comparable
+      # ★ Both must match test_sokoban_vision.yaml or the eval number is not comparable
       # with the val curve it will be read against. Absent, format_reward falls back to
       # the dataclass default of 0.1 -- five times what training pays -- and
       # min_solution_steps to no constraint, which is a different difficulty distribution.

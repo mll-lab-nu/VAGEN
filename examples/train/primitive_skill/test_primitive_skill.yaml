@@ -1,7 +1,7 @@
 envs:
   - name: RemoteEnv
     n_envs: 16
-    data_source: AlignTwoCube
+    data_source: AlignTwoCube_test
     seed: [5000, 5015, 1]
     max_turns: 3
     response_length_per_turn: 1024
@@ -19,7 +19,7 @@ envs:
 
   - name: RemoteEnv
     n_envs: 16
-    data_source: PlaceTwoCube
+    data_source: PlaceTwoCube_test
     seed: [5000, 5015, 1]
     max_turns: 3
     response_length_per_turn: 1024
@@ -37,7 +37,7 @@ envs:
 
   - name: RemoteEnv
     n_envs: 16
-    data_source: StackThreeCube
+    data_source: StackThreeCube_test
     seed: [5000, 5015, 1]
     max_turns: 3
     response_length_per_turn: 1024
@@ -55,7 +55,7 @@ envs:
 
   - name: RemoteEnv
     n_envs: 16
-    data_source: PutAppleInDrawer
+    data_source: PutAppleInDrawer_test
     seed: [5000, 5015, 1]
     max_turns: 3
     response_length_per_turn: 1024

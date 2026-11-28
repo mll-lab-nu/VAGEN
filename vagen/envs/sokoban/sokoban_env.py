@@ -10,6 +10,7 @@ from vagen.envs.sokoban.utils.prompt import (
     system_prompt,
 )
 from .utils.utils import parse_response, numpy_to_pil
+from .utils.prompt_examples import resolve_prompt_examples
 
 
 from vagen.envs import GymImageEnv
@@ -62,6 +63,9 @@ class SokobanEnvConfig:
     # turn was dropped, which discards half the batch over punctuation. The argument
     # against is that task reward can then be earned before the model learns the protocol.
     strict_format: bool = True
+    # Examples shown in the wm/wm_think system prompt: current | balanced (see
+    # utils/prompt_examples.py). None reads $SOKOBAN_PROMPT_EXAMPLES, else "current".
+    prompt_examples: Optional[str] = None
 
     def __post_init__(self) -> None:
         """Normalize numeric values supplied through OmegaConf environment resolvers.
@@ -77,6 +81,7 @@ class SokobanEnvConfig:
             value = getattr(self, name)
             if isinstance(value, (float, np.floating)) and not float(value).is_integer():
                 raise ValueError(f"{name} must be an integer")
+        self.prompt_examples = resolve_prompt_examples(self.prompt_examples)
         self.map_partition_modulus = int(self.map_partition_modulus)
         self.map_partition_eval_bucket = int(self.map_partition_eval_bucket)
         if self.map_partition not in {None, "train", "eval"}:
@@ -269,6 +274,7 @@ class Sokoban(GymImageEnv, HasStateReward):
             action_sep=self.config.action_sep,
             add_example=self.config.use_example_in_sys_prompt,
             prompt_format=self.config.prompt_format,
+            examples=self.config.prompt_examples,
         )
         return system_prompt() + "\n" + format_prompt_str
 

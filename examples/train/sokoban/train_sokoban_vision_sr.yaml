@@ -24,5 +24,6 @@ envs:
         credit_site: ${oc.env:STATE_REWARD_CREDIT_SITE,section_end}
         aggregation: ${oc.env:STATE_REWARD_AGGREGATION,per_turn}
         scorer: ${oc.env:STATE_REWARD_SCORER,judge}
+        prediction_scoring: ${oc.env:STATE_REWARD_PREDICTION_SCORING,state}
         judge_base_url: ${oc.env:JUDGE_BASE_URL,http://127.0.0.1:8123/v1}
         judge_model: ${oc.env:JUDGE_MODEL,Qwen/Qwen3-4B-Instruct-2507}

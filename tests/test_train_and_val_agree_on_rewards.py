@@ -1,6 +1,6 @@
 """Train and validation must shape reward the same way.
 
-`val_sokoban_vision.yaml` omitted `format_reward`, so validation silently fell back to
+`test_sokoban_vision.yaml` omitted `format_reward`, so validation silently fell back to
 `SokobanEnvConfig`'s default of 0.1 a turn while training used 0.02. A solved episode
 therefore scored 1.50 in validation and 1.10 in training, and `val-core/.../reward` --
 the number you would naturally read as "how well is it doing" -- was 45% formatting.
@@ -24,16 +24,31 @@ REWARD_KEYS = (
 )
 
 
+#: Training-only shaping: changes how the training batch is paid, not what validation
+#: measures.
+TRAIN_ONLY_STATE_REWARD_KEYS = ("prediction_scoring",)
+
+
+def _without_train_only_shaping(config):
+    config = dict(config)
+    if isinstance(config.get("state_reward"), dict):
+        config["state_reward"] = {
+            k: v for k, v in config["state_reward"].items()
+            if k not in TRAIN_ONLY_STATE_REWARD_KEYS
+        }
+    return config
+
+
 def _pairs():
     out = []
     for d in sorted(glob.glob("examples/train/*/")):
         tr = sorted(glob.glob(os.path.join(d, "train_*.yaml")))
-        va = sorted(glob.glob(os.path.join(d, "val_*.yaml")))
+        held = sorted(glob.glob(os.path.join(d, "test_*.yaml")) + glob.glob(os.path.join(d, "dev_*.yaml")))
         for t in tr:
             stem = os.path.basename(t)[len("train_"):]
-            match = [v for v in va if os.path.basename(v) == f"val_{stem}"]
-            if match:
-                out.append((t, match[0]))
+            for v in held:
+                if os.path.basename(v) in (f"test_{stem}", f"dev_{stem}"):
+                    out.append((t, v))
     return out
 
 
@@ -45,6 +60,7 @@ def test_there_are_pairs_to_check():
 def test_reward_weights_match(train_path, val_path):
     t = (yaml.safe_load(open(train_path))["envs"][0].get("config") or {})
     v = (yaml.safe_load(open(val_path))["envs"][0].get("config") or {})
+    t, v = _without_train_only_shaping(t), _without_train_only_shaping(v)
 
     differing = {
         k: (t.get(k, "<absent -> env default>"), v.get(k, "<absent -> env default>"))

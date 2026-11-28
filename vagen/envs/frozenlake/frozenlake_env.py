@@ -11,7 +11,8 @@ from vagen.envs.frozenlake.utils.prompt import (
 )
 from vagen.envs.frozenlake.utils.utils import parse_response, numpy_to_pil, generate_random_map
 
-from vagen.envs import GymImageEnv
+from vagen.envs import GymImageEnv, HasStateReward
+from vagen.envs.frozenlake.state_reward_spec import SPEC as FROZENLAKE_STATE_REWARD_SPEC
 
 import asyncio
 from dataclasses import dataclass
@@ -36,12 +37,15 @@ class FrozenLakeEnvConfig:
     success_reward: float = 1.0       # Reward for reaching the goal
 
 
-class FrozenLake(GymImageEnv):
+class FrozenLake(GymImageEnv, HasStateReward):
     """
     FrozenLake environment that implements the GymImageEnv async interface.
     Uses asyncio.to_thread(...) to offload blocking gym calls (reset/step/render/close)
     to a thread pool so the event loop is not blocked.
     """
+
+    # Opt-in via envs[].config.state_reward (see vagen/envs/_common/rewards/factory.py).
+    STATE_REWARD_SPEC = FROZENLAKE_STATE_REWARD_SPEC
 
     # Map gym state characters to integer representation
     MAP_LOOKUP = {
@@ -221,7 +225,7 @@ class FrozenLake(GymImageEnv):
             add_example=self.config.use_example_in_sys_prompt,
             prompt_format=self.config.prompt_format,
         )
-        return system_prompt() + "\n" + format_prompt_str
+        return system_prompt(self.config.is_slippery) + "\n" + format_prompt_str
 
     # ------------------------------
     # Internal helpers

@@ -117,7 +117,7 @@ def test_it_records_which_step_won(tmp_path):
     t = _trainer(tmp_path)
     _validate_at(t, 60, 0.77)
     meta = json.load(open(tmp_path / "best_actor" / "best.json"))
-    assert meta == {"global_step": 60, "val_core_reward": pytest.approx(0.77)}
+    assert meta == {"global_step": 60, "dev_score": pytest.approx(0.77)}
 
 
 def test_several_environments_are_averaged(tmp_path):

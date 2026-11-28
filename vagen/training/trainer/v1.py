@@ -484,9 +484,9 @@ class VagenV1Mixin(VagenLogicMixin):
                 dump_path=val_data_dir,
             )
 
-        result = self._val_metrics_update(
+        result = self._vagen_split_metric_names(self._val_metrics_update(
             data_sources, sample_uids, reward_columns, sample_turns
-        )
+        ))
         self._vagen_last_val_metrics = result
         self.metrics = result
         return result

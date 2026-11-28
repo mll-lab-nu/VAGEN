@@ -45,9 +45,21 @@ def _shell_default(text, key):
 
 
 def _script_yamls(text, script):
+    """Every ``$SCRIPTDIR/<name>.yaml`` the script names; ``$SCRIPTDIR/$VAR`` resolves
+    through the innermost default of ``VAR=${VAR:-...}`` (optionally ``$(fn "${VAR:-...}")``)."""
     out = []
-    for m in re.finditer(r'data\.(?:train|val)_files="\$SCRIPTDIR/([^"]+)"', text):
-        out.append(os.path.join(os.path.dirname(script), m.group(1)))
+    for m in re.finditer(r"\$SCRIPTDIR/(\$\{?\w+\}?|[\w.\-]+\.yaml)", text):
+        name = m.group(1)
+        if name.startswith("$"):
+            var = name.strip("${}")
+            d = re.search(rf'^{var}=(?:\$\(\w+ ")?\$\{{{var}:-(.+)\}}(?:"\))?$', text, re.M)
+            names = re.findall(r"[A-Za-z0-9_][\w.\-]*\.yaml", d.group(1)) if d else []
+            if not names:
+                continue
+            name = names[-1]
+        path = os.path.join(os.path.dirname(script), name)
+        if path not in out:
+            out.append(path)
     return out
 
 

@@ -100,3 +100,54 @@ def grouped_f1(predicted: Iterable[Item], gold: Iterable[Item], weights: dict[st
 
     # Nothing to describe and nothing described: a correct, if empty, account.
     return scored / total if total else 1.0
+
+
+RELATION_AXES = ("vertical_relation", "horizontal_relation")
+
+
+def changed_relations(before: Iterable[Item], after: Iterable[Item]) -> list[Item]:
+    """The items of ``after`` whose relation differs from ``before``, carrying only the
+    changed axes (listed under ``"axes"``). Objects are paired by type and listing order."""
+    before, after = list(before), list(after)
+    out: list[Item] = []
+    for object_id in dict.fromkeys(i.get("object_id") for i in after):
+        b = [i for i in before if i.get("object_id") == object_id]
+        a = [i for i in after if i.get("object_id") == object_id]
+        for old, new in zip(b, a):
+            axes = tuple(ax for ax in RELATION_AXES if old.get(ax) != new.get(ax))
+            if axes:
+                out.append({"object_id": object_id, "axes": axes,
+                            **{ax: new.get(ax) for ax in axes}})
+    return out
+
+
+def changed_axes_match(pred: Item, gold: Item) -> float:
+    """Fraction of the gold item's changed axes the prediction states correctly."""
+    axes = gold.get("axes") or ()
+    if not axes:
+        return 0.0
+    return sum(1 for ax in axes if pred.get(ax) is not None and pred.get(ax) == gold.get(ax)) / len(axes)
+
+
+def change_f1(
+    predicted: Iterable[Item],
+    before: Iterable[Item],
+    after: Iterable[Item],
+    weights: dict[str, float],
+) -> float:
+    """Grouped F1 scored only on the relations the transition changed.
+
+    Object types with no changed relation are left out. When nothing changed there is
+    nothing to predict and the score is 0.0.
+    """
+    predicted = list(predicted)
+    gold = changed_relations(before, after)
+    scored, total = 0.0, 0.0
+    for object_id, weight in weights.items():
+        g = [i for i in gold if i.get("object_id") == object_id]
+        if not g:
+            continue
+        p = [i for i in predicted if i.get("object_id") == object_id]
+        scored += weight * f1(p, g, changed_axes_match)
+        total += weight
+    return scored / total if total else 0.0

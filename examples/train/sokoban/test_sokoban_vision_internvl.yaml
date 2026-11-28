@@ -3,7 +3,7 @@
 envs:
   - name: Sokoban
     n_envs: 256
-    data_source: sokoban
+    data_source: sokoban_test
     seed: [10001,10256,1]
     max_turns: 5
     # Match the training response and reasoning budgets.

@@ -521,19 +521,55 @@ class VagenLogicMixin:
 
         return os.path.isdir(self._vagen_ckpt_dir_for_step())
 
+    def _vagen_split_metric_names(self, metrics: dict) -> dict:
+        """``val-*/<env>_test/...`` -> ``test/<env>/...``, ``val-*/<env>_dev/...`` ->
+        ``dev/<env>/...``; ``trainer.split_metric_names: false`` keeps verl's names."""
+        trainer_cfg = getattr(getattr(self, "config", None), "trainer", None)
+        if trainer_cfg is not None and not bool(trainer_cfg.get("split_metric_names", True)):
+            return metrics
+        from vagen.training.metrics.split_names import rename_val_metrics
+
+        return rename_val_metrics(metrics)
+
     #: Where the best-scoring actor is kept, under `trainer.default_local_dir`.
     VAGEN_BEST_ACTOR_DIR = "best_actor"
 
     def _vagen_best_val_score(self):
-        """The validation score to select on: mean ``val-core/<env>/reward/mean@1``.
+        """The validation score to select on: mean ``<var>/mean@1`` over the selected sources.
 
-        Averaged across environments when a run validates on several, so a two-env run
-        does not silently select on whichever key happens to sort first. Returns None
-        when validation produced no such key, which is the honest answer for a step that
-        did not validate.
+        ``<var>`` is ``trainer.best_actor_metric`` (default ``reward``, read from val-core).
+        ``trainer.best_actor_data_source`` names one data source, or ``dev`` for every
+        ``*_dev`` source; unset means every source except test splits. A test source is
+        never selected on. Averaged across sources, so a two-env run does not silently
+        select on whichever key happens to sort first. Returns None when validation
+        produced no such key, which is the honest answer for a step that did not validate.
         """
         metrics = getattr(self, "metrics", None) or {}
-        keys = [k for k in metrics if k.startswith("val-core/") and k.endswith("/reward/mean@1")]
+        trainer_cfg = getattr(getattr(self, "config", None), "trainer", None)
+        var = str(trainer_cfg.get("best_actor_metric", None) or "reward") if trainer_cfg is not None else "reward"
+        from vagen.training.metrics.split_names import is_test_source, parse_val_metric, split_of
+
+        candidates = []
+        for k in metrics:
+            parsed = parse_val_metric(k)
+            if parsed is None:
+                continue
+            section, src, rest = parsed
+            if rest != (var, "mean@1"):
+                continue
+            if var == "reward" and section == "val-aux":
+                continue
+            candidates.append((k, src))
+        source = trainer_cfg.get("best_actor_data_source", None) if trainer_cfg is not None else None
+        if source:
+            source = str(source)
+            if is_test_source(source) or source == "test":
+                logger.error("[vagen] best_actor_data_source=%s is a test split; refusing to select on it", source)
+                return None
+            keys = [k for k, src in candidates
+                    if src == source or (split_of(src) is not None and split_of(src)[0] == source)]
+        else:
+            keys = [k for k, src in candidates if not is_test_source(src)]
         if not keys:
             return None
         try:
@@ -579,7 +615,7 @@ class VagenLogicMixin:
             self.actor_rollout_wg.save_checkpoint(path, None, self.global_steps)
             os.makedirs(path, exist_ok=True)
             with open(os.path.join(path, "best.json"), "w") as fh:
-                json.dump({"global_step": self.global_steps, "val_core_reward": score}, fh, indent=1)
+                json.dump({"global_step": self.global_steps, "dev_score": score}, fh, indent=1)
         except Exception as exc:  # noqa: BLE001
             # A failed bookkeeping save must not end a training run that is going fine.
             logger.warning(
@@ -587,7 +623,7 @@ class VagenLogicMixin:
             )
             return
         logger.info(
-            "[vagen] new best val-core reward %.4f at step %s -> %s",
+            "[vagen] new best dev score %.4f at step %s -> %s",
             score,
             self.global_steps,
             path,
@@ -733,6 +769,9 @@ class VagenV0Mixin(VagenLogicMixin):
             self.config.trainer.get("val_log_select", "balanced"),
             float(self.config.trainer.get("val_log_success_ratio", 0.5)),
         )
+
+    def _val_metrics_update(self, *args, **kwargs):
+        return self._vagen_split_metric_names(super()._val_metrics_update(*args, **kwargs))
 
     def _fit_save_checkpoint(self, *args, **kwargs):
         """HF Hub upload on its own schedule, independent of ``trainer.save_freq``.
