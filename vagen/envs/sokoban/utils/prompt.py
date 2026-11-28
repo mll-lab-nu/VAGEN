@@ -24,8 +24,23 @@ After that, the observation is:
 Decide your next action(s)."""
 
 
-def format_prompt(max_actions_per_step, action_sep, add_example=True, prompt_format="free_think"):
-    """Generate format prompt based on the specified format"""
+def format_prompt(max_actions_per_step, action_sep, add_example=True, prompt_format="free_think",
+                  examples="current"):
+    """Generate format prompt based on the specified format.
+
+    ``examples="balanced"`` swaps in the examples of utils/prompt_examples.py (wm/wm_think only).
+    """
+    if examples == "balanced" and add_example:
+        from vagen.envs.sokoban.utils.prompt_examples import (
+            BALANCED_EXAMPLES, STRUCTURED_FORMATS, render_examples)
+        if prompt_format not in STRUCTURED_FORMATS:
+            raise ValueError(f"prompt_examples={examples!r} needs prompt_format wm/wm_think, got {prompt_format!r}")
+        block = render_examples(BALANCED_EXAMPLES, think_style=prompt_format != "wm")
+        if prompt_format == "wm":
+            return wm_format_prompt(max_actions_per_step, action_sep, False) + "\n" + block
+        return wm_think_format_prompt(max_actions_per_step, action_sep, False) + "\n" + block
+    elif examples not in ("current", "balanced"):
+        raise ValueError(f"Unknown prompt examples: {examples}")
     if prompt_format == "free_think":
         return free_think_format_prompt(max_actions_per_step, action_sep, add_example)
     elif prompt_format == "wm":

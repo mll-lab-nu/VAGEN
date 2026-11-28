@@ -304,3 +304,13 @@ def test_envs_without_a_disjoint_dev_validate_on_test_only(env):
     assert not glob.glob(os.path.join(d, "dev_*.yaml"))
     for script in glob.glob(os.path.join(d, "*.sh")):
         assert re.search(r'data\.val_files="\$SCRIPTDIR/test_[\w.]+\.yaml"', open(script).read()), script
+
+
+def test_bi_level_script_recipe_args(tmp_path):
+    rc, argv, err = _run_script(tmp_path)
+    assert rc == 0, err
+    assert "actor_rollout_ref.actor.clip_ratio_high=0.28" in argv
+    assert "+trainer.best_actor_metric=traj_success" in argv
+    rc, argv, err = _run_script(tmp_path, args=("actor_rollout_ref.actor.clip_ratio_high=0.2",))
+    assert rc == 0, err
+    assert [a for a in argv if "clip_ratio_high" in a] == ["actor_rollout_ref.actor.clip_ratio_high=0.2"]

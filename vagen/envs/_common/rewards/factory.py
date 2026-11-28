@@ -24,6 +24,7 @@ from typing import Any, Optional
 from vagen.envs._common.rewards.judge import NullJudge, shared_judge
 from vagen.envs._common.rewards.state import (
     DEFAULT_SCORE_BASE,
+    PREDICTION_SCORINGS,
     SCORERS,
     TAGS,
     StateRewardSpec,
@@ -147,6 +148,13 @@ def _with_state_reward(
             "episode shaping budget is defined"
         )
 
+    prediction_scoring = str(settings.get("prediction_scoring", "state"))
+    if prediction_scoring not in PREDICTION_SCORINGS:
+        raise ValueError(
+            f"unknown state-reward prediction_scoring {prediction_scoring!r}; "
+            f"choose from {PREDICTION_SCORINGS}"
+        )
+
     judge = (
         shared_judge(str(base_url), str(model))
         if scorer == "judge"
@@ -162,4 +170,5 @@ def _with_state_reward(
         aggregation=aggregation,
         scorer=scorer,
         episode_horizon=int(max_turns or 1),
+        prediction_scoring=prediction_scoring,
     )
