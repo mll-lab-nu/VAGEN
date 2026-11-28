@@ -23,6 +23,7 @@ PROJECT_NAME=${PROJECT_NAME:-vagen_experiments}
 EXPERIMENT_NAME=${EXPERIMENT_NAME:-sokoban_grpo_qwen3_06b_topp_filter_lora_text}
 EXPERIMENT_DIR=${EXPERIMENT_DIR:-$V/exps/$PROJECT_NAME/$EXPERIMENT_NAME}
 MODEL=${MODEL:-Qwen/Qwen3-0.6B}
+FULL_DETERMINISM=${FULL_DETERMINISM:-True}
 mkdir -p "$EXPERIMENT_DIR"
 
 # verl is not imported as an installed package; it is a checkout, and it has to come
@@ -57,6 +58,10 @@ PYTHONUNBUFFERED=1 python3 -m vagen.training.main \
     hydra.searchpath="[file://$VERL/verl/trainer/config]" \
     data.custom_cls.path="$V/vagen/training/dataset.py" \
     "${BASE[@]}" \
+    actor_rollout_ref.rollout.full_determinism="$FULL_DETERMINISM" \
+    actor_rollout_ref.actor.fsdp_config.full_determinism="$FULL_DETERMINISM" \
+    actor_rollout_ref.ref.fsdp_config.full_determinism="$FULL_DETERMINISM" \
+    critic.fsdp.full_determinism="$FULL_DETERMINISM" \
     data.train_files="$SCRIPTDIR/train_sokoban_wm_think_text.yaml" \
     data.val_files="$SCRIPTDIR/val_sokoban_wm_think_text.yaml" \
     actor_rollout_ref.model.path="$MODEL" \
