@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import shutil
 
 import numpy as np
 import torch
@@ -69,6 +71,25 @@ def rollout_metadata_columns(values) -> dict[str, list]:
     return {name: [row.get(name) for row in rows] for name in names}
 
 
+def finish_interrupted_best_actor_swap(path: str) -> None:
+    """Return ``path`` to one whole checkpoint after a best-actor save that did not finish.
+
+    The save writes ``<path>.tmp``, moves ``path`` aside to ``<path>.old``, then renames
+    ``.tmp`` into place. Dying between the two renames leaves only ``.old``, which is
+    moved back; anything else left over is an unfinished copy or an already-replaced one.
+    Never raises: it runs on the validation path, where bookkeeping must not end a run.
+    """
+    staging, retired = path + ".tmp", path + ".old"
+    if os.path.isdir(retired) and not os.path.isdir(path):
+        try:
+            os.replace(retired, path)
+        except OSError as exc:
+            logger.warning("[vagen] could not move %s back to %s: %s", retired, path, exc)
+            return  # `.old` is the only copy left; keep it
+    shutil.rmtree(retired, ignore_errors=True)
+    shutil.rmtree(staging, ignore_errors=True)
+
+
 class VagenLogicMixin:
     """What VAGEN adds on top of verl's PPO loop. Bound to no verl method name."""
 
@@ -81,6 +102,9 @@ class VagenLogicMixin:
         self._vagen_check_estimator_has_its_critic()
         self._vagen_check_estimator_is_undiscounted()
         self._vagen_check_turn_level_loss_has_what_it_needs()
+        if self.config.trainer.get("save_best_actor", True):
+            # A bad `trainer.best_actor_mode` stops the run here, not at the first validation.
+            self._vagen_best_actor_rule()
         self._hf_upload_manager = HFUploadManager(self.config)
         self._vagen_image_actors: dict = {}
         self._vagen_image_futures: list = []
@@ -533,6 +557,25 @@ class VagenLogicMixin:
 
     #: Where the best-scoring actor is kept, under `trainer.default_local_dir`.
     VAGEN_BEST_ACTOR_DIR = "best_actor"
+    #: What `trainer.best_actor_metric` defaults to: reward, read from val-core.
+    VAGEN_BEST_ACTOR_METRIC = "reward"
+
+    def _vagen_best_actor_rule(self) -> tuple:
+        """``(metric, data_source, mode)`` from ``trainer.best_actor_metric``,
+        ``trainer.best_actor_data_source`` and ``trainer.best_actor_mode``.
+
+        Refuses a mode other than max/min. ``data_source`` is None when unset (every
+        source except test splits).
+        """
+        trainer_cfg = getattr(getattr(self, "config", None), "trainer", None)
+        get = trainer_cfg.get if trainer_cfg is not None else (lambda k, d=None: d)
+        metric = str(get("best_actor_metric", None) or self.VAGEN_BEST_ACTOR_METRIC)
+        source = get("best_actor_data_source", None)
+        source = str(source) if source else None
+        mode = str(get("best_actor_mode", None) or "max").lower()
+        if mode not in ("max", "min"):
+            raise ValueError(f"trainer.best_actor_mode must be 'max' or 'min', got {mode!r}")
+        return metric, source, mode
 
     def _vagen_best_val_score(self):
         """The validation score to select on: mean ``<var>/mean@1`` over the selected sources.
@@ -542,11 +585,12 @@ class VagenLogicMixin:
         ``*_dev`` source; unset means every source except test splits. A test source is
         never selected on. Averaged across sources, so a two-env run does not silently
         select on whichever key happens to sort first. Returns None when validation
-        produced no such key, which is the honest answer for a step that did not validate.
+        produced no such key, which is the honest answer for a step that did not validate
+        -- and for a non-finite value, which would otherwise compare as unbeatable or as
+        never beaten.
         """
         metrics = getattr(self, "metrics", None) or {}
-        trainer_cfg = getattr(getattr(self, "config", None), "trainer", None)
-        var = str(trainer_cfg.get("best_actor_metric", None) or "reward") if trainer_cfg is not None else "reward"
+        var, source, _ = self._vagen_best_actor_rule()
         from vagen.training.metrics.split_names import is_test_source, parse_val_metric, split_of
 
         candidates = []
@@ -560,9 +604,7 @@ class VagenLogicMixin:
             if var == "reward" and section == "val-aux":
                 continue
             candidates.append((k, src))
-        source = trainer_cfg.get("best_actor_data_source", None) if trainer_cfg is not None else None
         if source:
-            source = str(source)
             if is_test_source(source) or source == "test":
                 logger.error("[vagen] best_actor_data_source=%s is a test split; refusing to select on it", source)
                 return None
@@ -571,23 +613,92 @@ class VagenLogicMixin:
         else:
             keys = [k for k, src in candidates if not is_test_source(src)]
         if not keys:
+            validated = sorted(str(k) for k in metrics if parse_val_metric(str(k)) is not None)
+            if validated and not getattr(self, "_vagen_best_metric_warned", False):
+                # Validation ran and nothing matched: a typo would otherwise mean no best
+                # actor is ever kept, and nothing says so.
+                self._vagen_best_metric_warned = True
+                logger.warning(
+                    "[vagen] trainer.best_actor_metric=%r (data source %s) matches no "
+                    "validation metric (have e.g. %s); no best actor is kept until one does",
+                    var,
+                    source or "any non-test",
+                    validated[:5],
+                )
             return None
         try:
-            return sum(float(metrics[k]) for k in keys) / len(keys)
+            score = sum(float(metrics[k]) for k in keys) / len(keys)
         except (TypeError, ValueError):
             return None
+        return score if math.isfinite(score) else None
 
     def _vagen_best_actor_due(self):
-        """The validation score when it beats every earlier one and should be saved, else None."""
+        """The validation score when it beats the kept one and should be saved, else None."""
         if not bool(self.config.trainer.get("save_best_actor", True)):
             return None
         score = self._vagen_best_val_score()
         if score is None:
             return None
-        best = getattr(self, "_vagen_best_val", None)
-        if best is not None and score <= best:
+        best = self._vagen_best_actor_bar()
+        if best is None:
+            return score
+        _, _, mode = self._vagen_best_actor_rule()
+        # A tie is not an improvement, in either direction.
+        return score if (score > best if mode == "max" else score < best) else None
+
+    def _vagen_best_actor_path(self) -> str:
+        return os.path.join(self.config.trainer.default_local_dir, self.VAGEN_BEST_ACTOR_DIR)
+
+    def _vagen_best_actor_bar(self):
+        """The score to beat: read once from ``best_actor/best.json``, then kept in memory.
+
+        ★ Read back rather than reset. A requeued job is a new process, and starting from
+        no bar let its first validation, however bad, replace the best actor of the
+        attempt before. Not read under ``resume_mode: disable`` -- a fresh run -- nor when
+        the record was selected under another metric, data source or mode, whose numbers do not
+        compare; the first validation then replaces it.
+        """
+        if not hasattr(self, "_vagen_best_val"):
+            self._vagen_best_val = self._vagen_read_best_actor_score()
+        return self._vagen_best_val
+
+    def _vagen_read_best_actor_score(self):
+        path = self._vagen_best_actor_path()
+        finish_interrupted_best_actor_swap(path)
+        if self.config.trainer.get("resume_mode", "auto") == "disable":
             return None
-        return score
+        try:
+            with open(os.path.join(path, "best.json")) as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        rule = self._vagen_best_actor_rule()
+        # A record without the rule (older runs: `dev_score` or `val_core_reward` only) was
+        # selected on the default rule.
+        source = record.get("data_source")
+        recorded = (
+            str(record.get("metric") or self.VAGEN_BEST_ACTOR_METRIC),
+            str(source) if source else None,
+            str(record.get("mode") or "max"),
+        )
+        score = record.get("dev_score", record.get("val_core_reward"))
+        if (
+            recorded != rule
+            or isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+        ):
+            logger.warning(
+                "[vagen] %s was selected on %s; selecting on %s, the next validation "
+                "replaces it",
+                path, recorded, rule,
+            )
+            return None
+        logger.info(
+            "[vagen] best actor to beat: %s=%.4f from step %s",
+            rule[0], score, record.get("global_step"),
+        )
+        return float(score)
 
     def _vagen_maybe_save_best_actor(self) -> None:
         """Keep a copy of the actor from the best-validating step.
@@ -595,38 +706,62 @@ class VagenLogicMixin:
         ★ The actor only, and in its own directory. The periodic checkpoint exists to
         *resume* -- it carries the critic and the optimiser and it is what
         `latest_checkpointed_iteration.txt` points at. This one exists to be *used*, so it
-        carries none of that and, crucially, does not touch that file: writing it would
+        carries no critic and, crucially, does not touch that file: writing it would
         make a resume rewind to whichever step happened to validate best, which is not
         where training was.
 
-        Selection is on reward rather than success rate because that is what was asked
-        for. Worth knowing which you are getting: `val-core/.../reward` includes the
-        format bonus (0.10 of a 1.20 maximum at the shipped weights), so it prefers a
-        checkpoint that is slightly better at writing tags over one slightly better at
-        solving. `trainer.save_best_actor: false` turns the whole thing off.
+        ★ Saved to ``best_actor.tmp`` and renamed into place, never saved at
+        ``best_actor/`` directly. verl's checkpoint manager registers every path it saves
+        for ``max_actor_ckpt_to_keep`` retention, so a copy saved at ``best_actor/`` was
+        deleted by the next periodic save -- under V0, whose validation runs before the
+        save, by the save of the very step that validated whenever ``test_freq`` and
+        ``save_freq`` coincide. The path retention holds is now the staging one, gone by
+        the time retention runs. The rename also means a save that dies half-way leaves
+        the previous best whole. (It assumes the actor save is synchronous, as it is on
+        the FSDP engines.)
+
+        Selection is ``trainer.best_actor_metric`` / ``best_actor_data_source`` /
+        ``best_actor_mode``, never on a test split. Worth knowing what the default, mean
+        reward over the non-test sources, selects for: reward includes the format bonus
+        (0.10 of a 1.20 maximum at the shipped weights), so it prefers a checkpoint that
+        is slightly better at writing tags over one slightly better at solving;
+        ``best_actor_metric=traj_success`` selects on success.
+        `trainer.save_best_actor: false` turns the whole thing off.
         """
         score = self._vagen_best_actor_due()
         if score is None:
             return
-        self._vagen_best_val = score
-
-        path = os.path.join(self.config.trainer.default_local_dir, self.VAGEN_BEST_ACTOR_DIR)
+        metric, source, mode = self._vagen_best_actor_rule()
+        path = self._vagen_best_actor_path()
+        staging, retired = path + ".tmp", path + ".old"
         try:
-            self.actor_rollout_wg.save_checkpoint(path, None, self.global_steps)
-            os.makedirs(path, exist_ok=True)
-            with open(os.path.join(path, "best.json"), "w") as fh:
-                json.dump({"global_step": self.global_steps, "dev_score": score}, fh, indent=1)
+            finish_interrupted_best_actor_swap(path)
+            self.actor_rollout_wg.save_checkpoint(staging, None, self.global_steps)
+            os.makedirs(staging, exist_ok=True)
+            record = {
+                "global_step": self.global_steps,
+                "dev_score": score,
+                "metric": metric,
+                "data_source": source,
+                "mode": mode,
+            }
+            with open(os.path.join(staging, "best.json"), "w") as fh:
+                json.dump(record, fh, indent=1)
+            if os.path.isdir(path):
+                os.replace(path, retired)
+            os.replace(staging, path)
+            shutil.rmtree(retired, ignore_errors=True)
         except Exception as exc:  # noqa: BLE001
             # A failed bookkeeping save must not end a training run that is going fine.
             logger.warning(
                 "[vagen] could not save the best actor at step %s: %s", self.global_steps, exc
             )
+            finish_interrupted_best_actor_swap(path)  # back to the previous best, whole
             return
+        # Only once it is on disk: the bar describes what `best_actor/` holds.
+        self._vagen_best_val = score
         logger.info(
-            "[vagen] new best dev score %.4f at step %s -> %s",
-            score,
-            self.global_steps,
-            path,
+            "[vagen] new best dev %s %.4f at step %s -> %s", metric, score, self.global_steps, path
         )
 
 
