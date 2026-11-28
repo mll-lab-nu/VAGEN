@@ -24,6 +24,21 @@ REWARD_KEYS = (
 )
 
 
+#: Training-only shaping: changes how the training batch is paid, not what validation
+#: measures.
+TRAIN_ONLY_STATE_REWARD_KEYS = ("prediction_scoring",)
+
+
+def _without_train_only_shaping(config):
+    config = dict(config)
+    if isinstance(config.get("state_reward"), dict):
+        config["state_reward"] = {
+            k: v for k, v in config["state_reward"].items()
+            if k not in TRAIN_ONLY_STATE_REWARD_KEYS
+        }
+    return config
+
+
 def _pairs():
     out = []
     for d in sorted(glob.glob("examples/train/*/")):
@@ -45,6 +60,7 @@ def test_there_are_pairs_to_check():
 def test_reward_weights_match(train_path, val_path):
     t = (yaml.safe_load(open(train_path))["envs"][0].get("config") or {})
     v = (yaml.safe_load(open(val_path))["envs"][0].get("config") or {})
+    t, v = _without_train_only_shaping(t), _without_train_only_shaping(v)
 
     differing = {
         k: (t.get(k, "<absent -> env default>"), v.get(k, "<absent -> env default>"))
