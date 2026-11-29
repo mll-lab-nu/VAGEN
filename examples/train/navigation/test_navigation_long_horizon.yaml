@@ -5,9 +5,7 @@
 envs:
   - name: RemoteEnv
     n_envs: 60
-    data_source: navigation
-    # 60 values for 60 envs, so every task is drawn exactly once. Indices come out as
-    # `seed % 60`, so 1..59 map to themselves and 60 maps to 0.
+    data_source: navigation_long_horizon_test
     seed: [1, 60, 1]
     max_turns: 10
     response_length_per_turn: 512
@@ -15,6 +13,6 @@ envs:
       base_urls: "http://localhost:8000"
       timeout: 120
       retries: 3
-      eval_set: base
+      eval_set: long_horizon
       prompt_format: eval_mode
       max_actions_per_step: 5

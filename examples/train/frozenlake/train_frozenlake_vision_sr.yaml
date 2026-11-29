@@ -1,0 +1,32 @@
+# train_frozenlake_vision.yaml plus the wm format and state reward.
+envs:
+  - name: FrozenLake # registered env name
+    n_envs: 10000
+    data_source: frozenlake # nickname for logging
+    seed: [1,10000,1] # sample n_env seeds from seed[0] to seed[1] with each seed repeat at most seed[2] times
+    max_turns: 5 # max number of interaction turns per episode
+    response_length_per_turn: 512 # max response length per turn
+    # The largest one observation may be. Measured with the Qwen2.5-VL processor:
+    # frozenlake is 95/111 vision, 43/59 text. 256 leaves room for a larger frame without letting a
+    # runaway observation eat the response region. Undeclared this falls back to
+    # DEFAULT_MAX_ENV_RESPONSE=2048, which is not a bound on anything this env does
+    # and makes the episode-size warning fire on every run until nobody reads it.
+    max_env_response_per_turn: 256
+    config: # env-specific config
+      render_mode: vision
+      size: 4
+      p: 0.8
+      is_slippery: false
+      slip_prob: 0.0
+      max_actions_per_step: 5
+      prompt_format: wm
+      state_reward:
+        state_estimation:      {enable: true, reward: '${oc.env:STATE_ESTIMATION_REWARD,0.03}'}
+        transition_prediction: {enable: true, reward: '${oc.env:TRANSITION_PREDICTION_REWARD,0.03}'}
+        score_base: ${oc.env:STATE_REWARD_SCORE_BASE,0.334}
+        credit_site: ${oc.env:STATE_REWARD_CREDIT_SITE,section_end}
+        aggregation: ${oc.env:STATE_REWARD_AGGREGATION,per_turn}
+        scorer: ${oc.env:STATE_REWARD_SCORER,judge}
+        prediction_scoring: ${oc.env:STATE_REWARD_PREDICTION_SCORING,state}
+        judge_base_url: ${oc.env:JUDGE_BASE_URL,http://127.0.0.1:8123/v1}
+        judge_model: ${oc.env:JUDGE_MODEL,Qwen/Qwen3-4B-Instruct-2507}

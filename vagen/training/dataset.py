@@ -2,6 +2,7 @@
 # Training dataset construction; code comments are kept in English.
 
 import hashlib
+import os
 import random
 from typing import List, Optional, Sequence
 
@@ -226,8 +227,11 @@ class AgenticDataset(Dataset):
         config: Dict[str, Any],
         **kwargs,
     ):
-        # load yaml
-        env_specs = load_envspecs(data_files).specs
+        # A list of yamls (e.g. data.val_files=[test.yaml,dev.yaml]) concatenates their specs.
+        if isinstance(data_files, (str, os.PathLike)):
+            env_specs = load_envspecs(data_files).specs
+        else:
+            env_specs = [s for path in data_files for s in load_envspecs(path).specs]
         base_seed = config.get("base_seed", 0)
         self.items = []
 

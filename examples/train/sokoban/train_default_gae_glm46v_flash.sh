@@ -18,6 +18,12 @@ PROJECT_NAME=${PROJECT_NAME:-vagen_experiments}
 EXPERIMENT_NAME=${EXPERIMENT_NAME:-sokoban_default_gae_glm46v_flash_${HARNESS}}
 EXPERIMENT_DIR=${EXPERIMENT_DIR:-$V/exps/$PROJECT_NAME/$EXPERIMENT_NAME}
 MODEL=${MODEL:-zai-org/GLM-4.6V-Flash}
+# sglang's VLM embedding cache can serve stale image embeddings after a weight sync.
+export SGLANG_VLM_CACHE_SIZE_MB=${SGLANG_VLM_CACHE_SIZE_MB:-0}
+FULL_DETERMINISM=${FULL_DETERMINISM:-True}
+# The best actor is selected on the dev split, never on test.
+BEST_ACTOR_DATA_SOURCE=${BEST_ACTOR_DATA_SOURCE:-sokoban_dev}
+case "$BEST_ACTOR_DATA_SOURCE" in test|*_test) echo "never select on the test split" >&2; exit 1 ;; esac
 # vLLM <=0.22 applies NeoX-style multimodal RoPE to GLM's GPT-J-style layout, which
 # corrupts every image-conditioned decoder layer (upstream vLLM PR #42765).  The opt-in
 # compatibility hook is loaded in spawned engine processes through verl/sitecustomize.py;
@@ -54,8 +60,13 @@ PYTHONUNBUFFERED=1 python3 -m vagen.training.main \
     hydra.searchpath="[file://$VERL/verl/trainer/config]" \
     data.custom_cls.path="$V/vagen/training/dataset.py" \
     "${BASE[@]}" \
+    actor_rollout_ref.rollout.full_determinism="$FULL_DETERMINISM" \
+    actor_rollout_ref.actor.fsdp_config.full_determinism="$FULL_DETERMINISM" \
+    actor_rollout_ref.ref.fsdp_config.full_determinism="$FULL_DETERMINISM" \
+    critic.fsdp.full_determinism="$FULL_DETERMINISM" \
     data.train_files="$SCRIPTDIR/train_sokoban_vision_glm.yaml" \
-    data.val_files="$SCRIPTDIR/val_sokoban_vision_glm.yaml" \
+    data.val_files="[$SCRIPTDIR/test_sokoban_vision_glm.yaml,$SCRIPTDIR/dev_sokoban_vision_glm.yaml]" \
+    ++trainer.best_actor_data_source="$BEST_ACTOR_DATA_SOURCE" \
     data.apply_chat_template_kwargs.enable_thinking=True \
     actor_rollout_ref.model.path="$MODEL" \
     critic.model.path="$MODEL" \

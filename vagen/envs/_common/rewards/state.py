@@ -31,7 +31,7 @@ from typing import Any, Callable, Optional
 
 from vagen.envs._common.rewards.judge import NullJudge
 from vagen.envs._common.rewards.spans import tagged_span, token_offsets, tokens_covering
-from vagen.envs._common.rewards.spatial import grouped_f1
+from vagen.envs._common.rewards.spatial import change_f1, grouped_f1
 from vagen.envs._common.response_format import WM_FORMAT, parse_wm_sections
 
 #: reward name -> the tag the agent writes it in
@@ -54,6 +54,11 @@ DEFAULT_SCORE_BASE = 0.334
 CREDIT_SITES = ("section_end", "turn_end")
 AGGREGATIONS = ("per_turn", "episode_mean")
 SCORERS = ("judge", "exact")
+#: How ``<prediction>`` is scored. ``state``: grouped F1 against the full post-action
+#: relations. ``change``: F1 over only the relations the turn's actions changed, minus
+#: what a copy of the turn's ``<perception>`` would score there (both after the
+#: ``score_base`` rescale), clipped at 0.
+PREDICTION_SCORINGS = ("state", "change")
 
 
 class _EpisodeMeanScalar(float):
@@ -143,6 +148,8 @@ class StateRewardWrapper:
     #: It is not an independent user knob: changing it without changing the episode
     #: horizon would silently change the shaping budget.
     episode_horizon: int = 1
+    #: See ``PREDICTION_SCORINGS``.
+    prediction_scoring: str = "state"
 
     def __post_init__(self):
         unknown = set(self.enabled) - set(TAGS)
@@ -168,6 +175,11 @@ class StateRewardWrapper:
             raise ValueError(
                 "state-reward scorer='exact' requires the environment spec to declare "
                 "an exact_parser"
+            )
+        if self.prediction_scoring not in PREDICTION_SCORINGS:
+            raise ValueError(
+                f"unknown state-reward prediction_scoring {self.prediction_scoring!r}; "
+                f"choose from {PREDICTION_SCORINGS}"
             )
         if int(self.episode_horizon) <= 0:
             raise ValueError("state-reward episode_horizon must be positive")
@@ -224,7 +236,8 @@ class StateRewardWrapper:
 
         scored = await self._score(
             action,
-            {"state_estimation": before, "transition_prediction": after},
+            {"state_estimation": before, "transition_prediction": after,
+             "_before": before},
             protocol_correct=info.get("format_correct"),
         )
         self.last_scores = {k: v for k, v in scored.items() if k != "spans"}
@@ -290,6 +303,17 @@ class StateRewardWrapper:
         # Both descriptions of a turn go out together, so a turn costs one round trip
         # rather than two.
         contents = [action[slice(*span)] for _, span in present]
+        # `change` prediction scoring also needs the perception parsed, even when the
+        # perception reward itself is off; it is appended as one extra item.
+        copy_span = None
+        if (
+            self.prediction_scoring == "change"
+            and "transition_prediction" in self.enabled
+            and spans.get("transition_prediction") is not None
+        ):
+            copy_span = tagged_span(action, TAGS["state_estimation"])
+            if copy_span is not None:
+                contents = contents + [action[slice(*copy_span)]]
         if self.scorer == "exact":
             parser = self.spec.exact_parser
             assert parser is not None  # validated once in __post_init__
@@ -298,19 +322,29 @@ class StateRewardWrapper:
             parsed = await self.judge.parse_batch(
                 [self.spec.judge_prompt.format(content=content) for content in contents]
             )
+        copied = parsed[len(present)] if copy_span is not None else []
+        parsed = parsed[: len(present)]
 
         for (name, _), items in zip(present, parsed):
             # A description the judge could not structure scores nothing rather than
             # zero-by-default, so an outage reads as absence, not as failure.
-            quality = (
-                0.0
-                if items is None
-                else self._above_base(
+            if items is None:
+                quality = 0.0
+            elif name == "transition_prediction" and self.prediction_scoring == "change":
+                quality = self._change_quality(items, copied, gold["_before"], gold[name])
+            else:
+                quality = self._above_base(
                     grouped_f1(items, gold[name], self.spec.object_weights)
                 )
-            )
             scores[name] = self.enabled[name] * quality
         return scores
+
+    def _change_quality(self, predicted, copied, before, after) -> float:
+        """Prediction credit on the changed relations, above a copy of the perception."""
+        weights = self.spec.object_weights
+        own = self._above_base(change_f1(predicted, before, after, weights))
+        copy = self._above_base(change_f1(copied or [], before, after, weights))
+        return max(0.0, own - copy)
 
     def _above_base(self, f1: float) -> float:
         """How much of the description was better than saying something at random.

@@ -25,9 +25,9 @@ EVAL = sorted(glob.glob(os.path.join(_ROOT, "examples/evaluate/*/*.yaml")))
 assert EVAL, "no eval configs found; the glob is wrong, not the repo empty"
 #: eval directory -> the val yaml its numbers are read against.
 PAIRS = {
-    "sokoban": "examples/train/sokoban/val_sokoban_vision.yaml",
-    "frozenlake": "examples/train/frozenlake/val_frozenlake_vision.yaml",
-    "primitive_skill": "examples/train/primitive_skill/val_primitive_skill.yaml",
+    "sokoban": "examples/train/sokoban/test_sokoban_vision.yaml",
+    "frozenlake": "examples/train/frozenlake/test_frozenlake_vision.yaml",
+    "primitive_skill": "examples/train/primitive_skill/test_primitive_skill.yaml",
 }
 
 #: Eval directories deliberately not paired, with the reason. An allowlist with no
