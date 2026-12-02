@@ -1,3 +1,4 @@
+import os
 import numpy as np
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -104,6 +105,12 @@ class SpatialGym(GymImageEnv):
 
         self.action_classes = configure_actions('exploration')
 
+        if not os.path.isdir(self.config.data_dir):
+            raise FileNotFoundError(
+                f"spatial_gym room data not found at {self.config.data_dir} (not tracked in git); run\n"
+                "  hf download yw12356/spatial_gym_dataset --repo-type dataset "
+                "--local-dir vagen/envs/spatial_gym/room_data"
+            )
         self.image_handler = ImageHandler(self.config.data_dir, seed, image_size=self.config.image_size)
         self.json_data = self.image_handler.json_data
         self.prompter = PromptManager(self.config, self.np_random, self.image_handler)

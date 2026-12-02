@@ -39,13 +39,44 @@ _V0_MANAGER = "vagen.training.agent_loop.multi_output.MultiOutputAgentLoopManage
 _V1_MANAGER = "vagen.training.agent_loop.tq.VagenAgentLoopManagerTQ"
 
 
-@hydra.main(config_path="config", config_name="ppo_trainer", version_base=None)
+_VAGEN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+def _fill_vagen_paths(config) -> None:
+    """Make relative paths absolute so launchers work from any cwd.
+
+    A relative experiment directory is placed under the VAGEN checkout; a relative data
+    yaml is taken from the cwd if it exists there and from the VAGEN checkout otherwise. Ray workers do not
+    share the driver's cwd, and verl would look for a relative agent-loop config inside
+    the verl package, so all of these are resolved here, on the driver.
+    """
+    def absolute(path):
+        if os.path.isabs(path) or os.path.exists(path):
+            return os.path.abspath(path)
+        return os.path.join(_VAGEN_ROOT, path)
+
+    agent_path = "actor_rollout_ref.rollout.agent.agent_loop_config_path"
+    if not OmegaConf.select(config, agent_path):
+        OmegaConf.update(config, agent_path,
+                         os.path.join(_VAGEN_ROOT, "vagen/configs/agent_v2.yaml"), force_add=True)
+    exp_dir = OmegaConf.select(config, "trainer.experiment_dir")
+    if exp_dir and not os.path.isabs(exp_dir):
+        OmegaConf.update(config, "trainer.experiment_dir", os.path.join(_VAGEN_ROOT, exp_dir))
+    for key in ("data.train_files", "data.val_files"):
+        files = OmegaConf.select(config, key)
+        if isinstance(files, str):
+            OmegaConf.update(config, key, absolute(files))
+        elif files is not None:
+            OmegaConf.update(config, key, [absolute(f) for f in files])
+
+
+@hydra.main(config_path="../configs", config_name="vagen_multiturn", version_base=None)
 def main(config):
     """Main entry point for PPO training with Hydra configuration management.
 
     Args:
         config: Hydra configuration dictionary containing training parameters.
     """
+    _fill_vagen_paths(config)
     # Automatically set `config.trainer.device = npu` when running on Ascend NPU.
     auto_set_device(config)
     config = migrate_legacy_reward_impl(config)
@@ -75,7 +106,8 @@ def _prepare_trainer_mode(config) -> bool:
             raise ValueError(
                 "actor_rollout_ref.rollout.full_determinism is not supported with "
                 "trainer.use_v1=True: colocate_async completes episodes out of order and "
-                "its prompt uids are random, so stable episode ids would collide"
+                "its prompt uids are random, so stable episode ids would collide. "
+                "Pass full_determinism=False (vagen_multiturn.yaml turns it on)."
             )
         _bound_v1_staleness(config)
         config.transfer_queue.enable = True

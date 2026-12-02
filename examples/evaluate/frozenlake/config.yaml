@@ -45,7 +45,7 @@ envs:
       top_p: 1.0
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_frozenlake
+  dump_dir: ${fileroot}/rollouts/eval_frozenlake/${model_name:${backends.openrouter.model}}
   default_max_turns: 5
 
 run:

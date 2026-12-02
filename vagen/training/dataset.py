@@ -82,8 +82,47 @@ class EnvSpecs:
 
 def load_envspecs(yaml_path: str) -> EnvSpecs:
     cfg = OmegaConf.load(yaml_path)
-    specs = [EnvSpec(**OmegaConf.to_container(s, resolve=True)) for s in cfg.get("envs", [])]
+    specs = []
+    for s in cfg.get("envs", []):
+        spec = OmegaConf.to_container(s, resolve=True)
+        if isinstance(spec.get("seed_list"), str):
+            spec["seed_list"] = load_seed_list(spec["seed_list"], yaml_path)
+        specs.append(EnvSpec(**spec))
     return EnvSpecs(specs=specs)
+
+
+def load_seed_list(ref: str, yaml_path: str) -> List[int]:
+    """Resolve ``seed_list: seeds.yaml:dev`` -- list ``dev`` of a yaml beside ``yaml_path``.
+
+    Lets every split that uses one curated seed list name it instead of copying it.
+    """
+    file, sep, key = ref.partition(":")
+    if not sep or not key:
+        raise ValueError(f"seed_list {ref!r} must be a list of ints or '<file>:<key>'")
+    seeds = OmegaConf.load(os.path.join(os.path.dirname(os.path.abspath(yaml_path)), file))[key]
+    return [int(v) for v in seeds]
+
+def apply_env_overrides(specs: Sequence[EnvSpec], overrides) -> None:
+    """Deep-merge ``overrides`` into every spec's env ``config``.
+
+    ``data.env_overrides`` applies to train and val alike and ``data.train_env_overrides``
+    to the training data only, so a launcher can change environment settings from the
+    command line (``+data.env_overrides.state_reward.scorer=exact``) without its own yaml.
+    """
+    if not overrides:
+        return
+    for spec in specs:
+        merged = OmegaConf.merge(OmegaConf.create(spec.config or {}), overrides)
+        spec.config = OmegaConf.to_container(merged, resolve=True)
+
+
+def _file_list(files) -> List[str]:
+    if files is None:
+        return []
+    if isinstance(files, (str, os.PathLike)):
+        files = [files]
+    return [os.path.abspath(str(f)) for f in files]
+
 
 # Upper bound used for RNG sampling when only a base seed is provided
 MAX_INT32 = 2 ** 31 - 1
@@ -232,6 +271,11 @@ class AgenticDataset(Dataset):
             env_specs = load_envspecs(data_files).specs
         else:
             env_specs = [s for path in data_files for s in load_envspecs(path).specs]
+        apply_env_overrides(env_specs, config.get("env_overrides"))
+        if _file_list(data_files) == _file_list(config.get("train_files")):
+            # Training-only shaping (e.g. state_reward.prediction_scoring): changes how the
+            # training batch is paid, never what validation measures.
+            apply_env_overrides(env_specs, config.get("train_env_overrides"))
         base_seed = config.get("base_seed", 0)
         self.items = []
 

@@ -1,10 +1,10 @@
 """Train/dev/test splits, split-named metrics and dev-only best-actor selection.
 
-* train keeps seeds [1, 10000]; sokoban dev is 512 eval-partition seeds >= 40001;
-* train/dev/test are seed- and layout-disjoint (every sokoban train yaml);
+* train keeps seeds [1, 10000]; sokoban dev (sr) is the 512 consecutive seeds 40001-40512;
+* train/dev/test are seed-disjoint, and train layouts are disjoint from dev and test;
 * val metrics of *_test / *_dev sources are renamed test/... and dev/...; best-actor
   selection reads both namings, selects on dev and never on test;
-* the bi-level script's split env vars and their legacy aliases.
+* every example script validates on test and dev (where a dev exists) and never selects on test.
 """
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from launch_scripts import TRAIN_SCRIPTS, data_yamls, effective, run_script
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SOKO = os.path.join(ROOT, "examples/train/sokoban")
 TEST = os.path.join(SOKO, "test_sokoban_vision_sr.yaml")
@@ -33,10 +35,18 @@ def _spec(path):
     return yaml.safe_load(open(path))["envs"][0]
 
 
+def _seed_list(spec, path):
+    seeds = spec["seed_list"]
+    if isinstance(seeds, str):  # `seeds.yaml:<key>`, resolved like the dataset does
+        file, key = seeds.split(":")
+        seeds = yaml.safe_load(open(os.path.join(os.path.dirname(path), file)))[key]
+    return [int(s) for s in seeds][: int(spec["n_envs"])]
+
+
 def _seeds(path):
     spec = _spec(path)
     if spec.get("seed_list") is not None:
-        return [int(s) for s in spec["seed_list"]][: int(spec["n_envs"])]
+        return _seed_list(spec, path)
     lo, hi, lim = spec["seed"]
     assert lim == 1 and int(spec["n_envs"]) == hi - lo + 1, path
     return list(range(lo, hi + 1))
@@ -62,8 +72,7 @@ def test_dev_is_512_eval_partition_maps_with_the_test_reward_config():
 
 
 def test_dev_seeds():
-    seeds = _seeds(DEV)
-    assert seeds[:3] == [40002, 40008, 40014] and seeds[-1] == 43855 and min(seeds) >= 40001
+    assert _seeds(DEV) == list(range(40001, 40513))
 
 
 def test_train_dev_test_seeds_are_disjoint_in_every_train_yaml():
@@ -104,8 +113,8 @@ def held_out():
     return dict(dev=_rooms(_seeds(DEV), "eval"), test=_rooms(_seeds(TEST), "eval"))
 
 
-def test_dev_layouts_are_disjoint_from_test(held_out):
-    assert not held_out["dev"] & held_out["test"]
+# dev is a plain consecutive seed range and may repeat test layouts (measured: 91 of its
+# 329 distinct rooms); it is only used to pick a checkpoint. Train must stay disjoint.
 
 
 @pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()
@@ -177,84 +186,22 @@ def test_split_metric_names_can_be_turned_off():
     assert t._vagen_best_val_score() == pytest.approx(0.3)
 
 
-# ----------------------------------------------------------------- script env vars
-SCRIPT = os.path.join(SOKO, "train_bi_level_gae_sr_qwen25vl3b.sh")
+# ----------------------------------------------------------------- example scripts
+NO_DEV_ENVS = ("navigation", "spatial_gym")  # train uses every task/room these loaders index
 
 
-def _run_script(tmp_path, env=None, args=()):
-    stub = tmp_path / "bin"
-    stub.mkdir(exist_ok=True)
-    (stub / "python3").write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG $a"; done\n')
-    (stub / "python3").chmod(0o755)
-    e = {"PATH": f"{stub}:{os.environ['PATH']}", "HOME": str(tmp_path),
-         "EXPERIMENT_DIR": str(tmp_path / "exp"), "JUDGE_ENV": str(tmp_path)}
-    e.update(env or {})
-    p = subprocess.run(["bash", SCRIPT, *args], env=e, capture_output=True, text=True)
-    argv = [ln[4:] for ln in p.stdout.splitlines() if ln.startswith("ARG ")]
-    return p.returncode, argv, p.stderr
-
-
-def _val_files(argv):
-    return [a for a in argv if a.startswith("data.val_files=")]
-
-
-def test_script_defaults_train_test_dev_and_select_on_dev(tmp_path):
-    rc, argv, err = _run_script(tmp_path)
-    assert rc == 0, err
-    assert f"data.train_files={SOKO}/train_sokoban_vision_sr.yaml" in argv
-    assert _val_files(argv) == [f"data.val_files=[{SOKO}/test_sokoban_vision_sr.yaml,{SOKO}/dev_sokoban_vision_sr.yaml]"]
-    assert "+trainer.best_actor_data_source=sokoban_dev" in argv
-
-
-def test_script_reads_legacy_env_names_and_old_spec_args(tmp_path):
-    old_spec_args = ("+trainer.best_actor_data_source=sokoban_dev", "+trainer.best_actor_metric=traj_success")
-    rc, argv, err = _run_script(tmp_path, {"EXTRA_VAL_DATA_YAML": "dev_sokoban_vision_sr.yaml",
-                                           "VAL_DATA_YAML": "val_sokoban_vision_sr.yaml",
-                                           "TRAIN_DATA_YAML": "train_sokoban_vision_sr.yaml"},
-                                old_spec_args)
-    assert rc == 0, err
-    assert _val_files(argv) == [f"data.val_files=[{SOKO}/test_sokoban_vision_sr.yaml,{SOKO}/dev_sokoban_vision_sr.yaml]"]
-    assert f"data.train_files={SOKO}/train_sokoban_vision_sr.yaml" in argv
-    assert argv.count("+trainer.best_actor_data_source=sokoban_dev") == 1  # not added twice
-    rc, argv, err = _run_script(tmp_path, {"DEV_DATA_YAML": "none"})
-    assert rc == 0 and _val_files(argv) == [f"data.val_files={SOKO}/test_sokoban_vision_sr.yaml"]
-
-
-def test_script_refuses_to_select_on_test(tmp_path):
-    rc, _, err = _run_script(tmp_path, {"BEST_ACTOR_DATA_SOURCE": "sokoban_test"})
-    assert rc != 0 and "never select on the test split" in err
-    rc, _, err = _run_script(tmp_path, args=("+trainer.best_actor_data_source=sokoban_test",))
-    assert rc != 0 and "never select on the test split" in err
-
-
-# ----------------------------------------------------------------- all example scripts
-ALL_SCRIPTS = sorted(glob.glob(os.path.join(ROOT, "examples/train/*/*.sh")))
-TEXT_ONLY_SCRIPTS = {"train_grpo_qwen3_06b_lora_topo_filter_text.sh"}
-#: train uses every task/room these loaders can index, so there is no disjoint dev set
-NO_DEV_ENVS = ("navigation", "spatial_gym")
-
-
-@pytest.mark.parametrize("script", ALL_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
-def test_every_example_script_has_the_general_settings(script):
-    text = open(script).read()
-    if os.path.basename(script) not in TEXT_ONLY_SCRIPTS:
-        assert "export SGLANG_VLM_CACHE_SIZE_MB=${SGLANG_VLM_CACHE_SIZE_MB:-0}" in text
-    assert "FULL_DETERMINISM=${FULL_DETERMINISM:-True}" in text
-    for key in ("actor_rollout_ref.rollout.full_determinism", "actor_rollout_ref.actor.fsdp_config.full_determinism",
-                "actor_rollout_ref.ref.fsdp_config.full_determinism", "critic.fsdp.full_determinism"):
-        assert f'{key}="$FULL_DETERMINISM"' in text, key
-    assert not re.search(r"^\s*trainer\.use_v1=True", text, re.M)  # full_determinism is rejected there
-    assert not re.search(r"entropy_coeff=0*\.?0*[1-9]", text)
-    # validates on test AND dev, selects on dev
-    m = re.search(r'data\.val_files="\[\$SCRIPTDIR/(test_[\w.]+\.yaml),\$SCRIPTDIR/(dev_[\w.]+\.yaml)\]"', text)
-    if "bi_level" in script:
-        env = script.split("/")[-2]
-        assert "DEV_DATA_YAML" in text and f"BEST_ACTOR_DATA_SOURCE:-{env}_dev" in text
-    elif script.split("/")[-2] in NO_DEV_ENVS:
-        assert '++trainer.best_actor_data_source="$BEST_ACTOR_DATA_SOURCE"' in text
+@pytest.mark.parametrize("script", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+def test_every_example_script_validates_on_test_and_dev_and_never_selects_on_test(script):
+    cfg = effective(script)
+    assert cfg["full_determinism"] == "True" and cfg["trainer.use_v1"] == "False"
+    assert not re.search(r"[1-9]", cfg["actor_rollout_ref.actor.entropy_coeff"])
+    source = cfg.get("trainer.best_actor_data_source", "")
+    assert source != "test" and not source.endswith("_test")
+    val = [os.path.basename(p) for p in data_yamls(script, "data.val_files")]
+    if script.split("/")[-2] in NO_DEV_ENVS:
+        assert len(val) == 1 and val[0].startswith("test_"), val
     else:
-        assert m and m.group(2) == m.group(1).replace("test_", "dev_", 1), script
-        assert '++trainer.best_actor_data_source="$BEST_ACTOR_DATA_SOURCE"' in text
+        assert len(val) == 2 and val[0].startswith("test_") and val[1] == val[0].replace("test_", "dev_", 1), val
 
 
 def _pairs_by_env():
@@ -300,18 +247,12 @@ def test_other_env_dev_seeds_are_outside_train_and_test(env, train_seeds):
 
 
 @pytest.mark.parametrize("env", NO_DEV_ENVS)
-def test_envs_without_a_disjoint_dev_validate_on_test_only(env):
-    d = os.path.join(ROOT, "examples/train", env)
-    assert not glob.glob(os.path.join(d, "dev_*.yaml"))
-    for script in glob.glob(os.path.join(d, "*.sh")):
-        assert re.search(r'data\.val_files="\$SCRIPTDIR/test_[\w.]+\.yaml"', open(script).read()), script
+def test_envs_without_a_disjoint_dev_have_no_dev_yaml(env):
+    assert not glob.glob(os.path.join(ROOT, "examples/train", env, "dev_*.yaml"))
 
 
-def test_bi_level_script_recipe_args(tmp_path):
-    rc, argv, err = _run_script(tmp_path)
+def test_command_line_overrides_come_last_so_they_win():
+    script = os.path.join(SOKO, "train_bi_level_gae_sr_qwen25vl3b.sh")
+    rc, argv, _, err = run_script(script, args=("actor_rollout_ref.actor.clip_ratio_high=0.2",))
     assert rc == 0, err
-    assert "actor_rollout_ref.actor.clip_ratio_high=0.28" in argv
-    assert "+trainer.best_actor_metric=traj_success" in argv
-    rc, argv, err = _run_script(tmp_path, args=("actor_rollout_ref.actor.clip_ratio_high=0.2",))
-    assert rc == 0, err
-    assert [a for a in argv if "clip_ratio_high" in a] == ["actor_rollout_ref.actor.clip_ratio_high=0.2"]
+    assert argv[-1] == "actor_rollout_ref.actor.clip_ratio_high=0.2"

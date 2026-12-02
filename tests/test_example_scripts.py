@@ -13,8 +13,10 @@ import re
 import subprocess
 
 import pytest
+import yaml
 
 import vagen.algorithms  # noqa: F401  registers the estimators
+from launch_scripts import TRAIN_SCRIPTS, data_yamls, effective, launch, shared_defaults
 from vagen.algorithms import TRAJECTORY_ESTIMATORS
 
 SCRIPTS = sorted(glob.glob("examples/train/*/*.sh"))
@@ -25,35 +27,21 @@ ALL_SHELL_SCRIPTS = sorted(
 VERL_OWN = {"gae", "grpo", "reinforce_plus_plus", "rloo", "remax"}
 
 
-def _flag(text, name):
-    """The value a script actually passes for `name`, ignoring anything commented out.
-
-    Comment lines are stripped first because these scripts document their flags. Reading
-    a comment as configuration can report a documented alternative as the live value, or
-    treat a flag someone commented out as still enabled.
-    """
-    live = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
-    m = re.search(rf"{re.escape(name)}=([^\s\\]+)", live)
-    return m.group(1) if m else None
-
-
 def test_there_are_scripts_to_check():
     assert SCRIPTS, "found no example scripts; this test is silently vacuous"
 
 
 def test_sglang_is_the_default_rollout_engine():
-    defaults = open("vagen/configs/training_defaults.flags").read()
+    defaults = shared_defaults()
     installer = open("scripts/install.sh").read()
-    assert "actor_rollout_ref.rollout.name=sglang" in defaults
-    assert "actor_rollout_ref.rollout.free_cache_engine=False" in defaults
-    assert "trainer.use_v1=False" in defaults
-    assert "trainer.v1.trainer_mode=colocate_async" in defaults
-    assert "transfer_queue.enable=False" in defaults
+    assert defaults["actor_rollout_ref.rollout.name"] == "sglang"
+    assert defaults["actor_rollout_ref.rollout.free_cache_engine"] == "False"
+    assert defaults["trainer.use_v1"] == "False"
+    assert defaults["trainer.v1.trainer_mode"] == "colocate_async"
+    assert defaults["transfer_queue.enable"] == "False"
     assert 'export BACKEND=${BACKEND:-sglang}' in installer
     for path in SCRIPTS:
-        text = open(path).read()
-        assert "vagen/configs/training_defaults.flags" in text
-        assert "actor_rollout_ref.rollout.free_cache_engine=" not in text
+        assert "actor_rollout_ref.rollout.free_cache_engine" not in launch(path)[0], path
 
 
 @pytest.mark.parametrize(
@@ -75,9 +63,10 @@ def test_sglang_eval_launchers_are_seeded_and_deterministic():
     launchers = glob.glob("examples/evaluate/*/sglang/eval_*.sh")
     assert len(launchers) == 5
     for path in launchers:
-        text = open(path).read()
-        assert "--random-seed" in text, path
-        assert "--enable-deterministic-inference" in text, path
+        assert "serve_sglang" in open(path).read(), path
+    serve = open("examples/evaluate/serve.sh").read()
+    sglang = serve.split("serve_sglang() {", 1)[1].split("\n}", 1)[0]
+    assert "--random-seed" in sglang and "--enable-deterministic-inference" in sglang
 
 
 @pytest.mark.parametrize("path", ALL_SHELL_SCRIPTS)
@@ -87,9 +76,8 @@ def test_every_example_shell_script_parses(path):
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_training_examples_use_canonical_entrypoints(path):
-    text = open(path).read()
-    assert "-m vagen.training.main" in text
-    assert "vagen/training/dataset.py" in text
+    launch(path)  # asserts the script runs `python3 -m vagen.training.main`
+    assert effective(path)["data.custom_cls.path"] == "pkg://vagen.training.dataset"
 
 
 def test_examples_do_not_reference_removed_packages():
@@ -115,9 +103,7 @@ def test_examples_do_not_reference_removed_packages():
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_the_estimator_exists(path):
     """A renamed estimator turns every script that used it into a startup failure."""
-    est = _flag(open(path).read(), "algorithm.adv_estimator")
-    if est is None:
-        pytest.skip("script sets no estimator")
+    est = effective(path)["algorithm.adv_estimator"]
     assert est in TRAJECTORY_ESTIMATORS or est in VERL_OWN, (
         f"{path} selects adv_estimator={est!r}, which is neither registered by VAGEN "
         f"{sorted(TRAJECTORY_ESTIMATORS)} nor one of verl's own"
@@ -134,15 +120,7 @@ def test_state_reward_is_only_switched_on_where_a_spec_exists(path):
     R._load_registry()
     STATE_REWARD_SPECS = {n: c for n, c in R._ENV_REGISTRY.items() if state_reward_spec_of(c)}
 
-    text = open(path).read()
-    for match in re.finditer(r'data\.(?:train|val)_files="?([^"\s\\]+)', text):
-        value = match.group(1)
-        if value.startswith("$SCRIPTDIR/"):
-            yaml_path = os.path.join(os.path.dirname(path), value.removeprefix("$SCRIPTDIR/"))
-        elif "$" not in value:
-            yaml_path = value
-        else:
-            continue
+    for yaml_path in data_yamls(path):
         if not os.path.exists(yaml_path):
             continue
         for spec in (yaml.safe_load(open(yaml_path)) or {}).get("envs", []):
@@ -159,15 +137,10 @@ def test_state_reward_is_only_switched_on_where_a_spec_exists(path):
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_the_yaml_it_points_at_exists(path):
     """A script referring to a data yaml that was renamed fails at load, not at parse."""
-    text = open(path).read()
-    for key in ("data.train_files", "data.val_files"):
-        val = _flag(text, key)
-        if not val:
-            continue
-        val = val.strip("\"'")
-        if "$" in val:      # built from a variable; not resolvable here
-            continue
-        assert os.path.exists(val), f"{path}: {key}={val} does not exist"
+    yamls = data_yamls(path)
+    assert yamls, f"{path} names no data yaml"
+    for y in yamls:
+        assert os.path.exists(y), f"{path}: {y} does not exist"
 
 
 # --------------------------------------------- an environment declares its own capability
@@ -217,56 +190,52 @@ def test_env_specific_reward_code_is_not_in_the_generic_package():
 
 
 def test_the_state_reward_example_owns_the_judge_lifecycle():
-    text = open("examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh").read()
-    assert "scripts/launch_judge.sh" in text
-    assert "/health" in text
-    assert "trap cleanup_judge EXIT" in text
-    assert "train_sokoban_vision_sr.yaml" in text
-    assert "test_sokoban_vision_sr.yaml" in text
+    path = "examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh"
+    assert "scripts/start_judge.sh" in open(path).read()
+    helper = open("scripts/start_judge.sh").read()
+    assert "scripts/launch_judge.sh" in helper and "/health" in helper and "trap " in helper
+    assert data_yamls(path) == [os.path.abspath(f"examples/train/sokoban/{n}_sokoban_vision_sr.yaml")
+                                for n in ("train", "test", "dev")]
+    state_reward = yaml.safe_load(open("examples/train/sokoban/train_sokoban_vision_sr.yaml"))["envs"][0]["config"]["state_reward"]
+    assert state_reward["scorer"] == "judge"
+    assert state_reward["judge_base_url"] == "http://127.0.0.1:8123/v1"
 
 
-def test_sokoban_bi_level_state_reward_script_uses_validated_defaults():
-    text = open("examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh").read()
-    for setting in (
-        "PROJECT_NAME=${PROJECT_NAME:-vagen-experiments}",
-        "BI_LEVEL_MIX=${BI_LEVEL_MIX:-0.75}",
-        "GAMMA_TURN=${GAMMA_TURN:-0.7}",
-        "LAMBDA_TURN=${LAMBDA_TURN:-0.95}",
-        "LAMBDA_TOKEN=${LAMBDA_TOKEN:-1.0}",
-        "STATE_REWARD_CREDIT_SITE=${STATE_REWARD_CREDIT_SITE:-section_end}",
-        "STATE_REWARD_SCORE_BASE=${STATE_REWARD_SCORE_BASE:-0.432}",
-        "STATE_REWARD_AGGREGATION=${STATE_REWARD_AGGREGATION:-episode_mean}",
-        "STATE_REWARD_SCORER=${STATE_REWARD_SCORER:-exact}",
-        "STATE_ESTIMATION_REWARD=${STATE_ESTIMATION_REWARD:-0.10}",
-        "TRANSITION_PREDICTION_REWARD=${TRANSITION_PREDICTION_REWARD:-0.10}",
-        "RUN_SEED=${RUN_SEED:-1}",
-        "export SOKOBAN_PROMPT_EXAMPLES=${SOKOBAN_PROMPT_EXAMPLES:-balanced}",
-        "export STATE_REWARD_PREDICTION_SCORING=${STATE_REWARD_PREDICTION_SCORING:-change}",
-        "CLIP_RATIO_HIGH=${CLIP_RATIO_HIGH:-0.28}",
-        "BEST_ACTOR_DATA_SOURCE=${BEST_ACTOR_DATA_SOURCE:-sokoban_dev}",
-        "BEST_ACTOR_METRIC=${BEST_ACTOR_METRIC:-traj_success}",
-        "+algorithm.bi_level_mix=\"$BI_LEVEL_MIX\"",
-    ):
-        assert setting in text
+#: The validated bi-level state-reward recipe, shared by sokoban and frozenlake.
+BI_LEVEL_RECIPE = {
+    "algorithm.adv_estimator": "bi_level_gae",
+    "critic.enable": "True",
+    "algorithm.gamma_turn": "0.7",
+    "algorithm.lambda_turn": "0.95",
+    "algorithm.lambda_token": "1.0",
+    "algorithm.bi_level_mix": "0.75",
+    "actor_rollout_ref.actor.clip_ratio_high": "0.28",
+    "trainer.best_actor_metric": "traj_success",
+    "trainer.project_name": "vagen-experiments",
+    "seed": "1",
+}
+BI_LEVEL_ENV_OVERRIDES = {
+    "data.env_overrides.state_reward.scorer": "exact",
+    "data.env_overrides.state_reward.score_base": "0.432",
+    "data.env_overrides.state_reward.aggregation": "episode_mean",
+    "data.train_env_overrides.state_reward.prediction_scoring": "change",  # training-only
+    "data.env_overrides.state_reward.state_estimation.reward": "0.10",
+    "data.env_overrides.state_reward.transition_prediction.reward": "0.10",
+}
 
 
-def test_frozenlake_bi_level_state_reward_script_matches_sokoban():
-    """Same recipe as sokoban; only env/data names differ."""
-    sok = open("examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh").read()
-    fl = open("examples/train/frozenlake/train_bi_level_gae_sr_qwen25vl3b.sh").read()
-    expected = (
-        sok.replace("export SOKOBAN_PROMPT_EXAMPLES=${SOKOBAN_PROMPT_EXAMPLES:-balanced}\n", "")
-        .replace("sokoban_dev", "frozenlake_dev")
-        .replace("sokoban", "frozenlake")
-    )
-    assert fl == expected
-    for setting in (
-        "BEST_ACTOR_DATA_SOURCE=${BEST_ACTOR_DATA_SOURCE:-frozenlake_dev}",
-        "TRAIN_DATA_YAML=${TRAIN_DATA_YAML:-train_frozenlake_vision_sr.yaml}",
-        "STATE_REWARD_SCORER=${STATE_REWARD_SCORER:-exact}",
-        "algorithm.adv_estimator=bi_level_gae",
-    ):
-        assert setting in fl
+@pytest.mark.parametrize("env", ["sokoban", "frozenlake"])
+def test_bi_level_state_reward_scripts_use_the_validated_recipe(env):
+    path = f"examples/train/{env}/train_bi_level_gae_sr_qwen25vl3b.sh"
+    cfg = effective(path)
+    for key, value in {**BI_LEVEL_RECIPE, **BI_LEVEL_ENV_OVERRIDES}.items():
+        assert cfg[key] == value, key
+    assert cfg.get("data.env_overrides.prompt_examples") == ("balanced" if env == "sokoban" else None)
+    # the exact scorer needs no judge, so the script does not start one
+    code = [l for l in open(path) if not l.lstrip().startswith("#")]
+    assert not any("start_judge.sh" in l for l in code)
+    assert data_yamls(path) == [os.path.abspath(f"examples/train/{env}/{n}_{env}_vision_sr.yaml")
+                                for n in ("train", "test", "dev")]
 
 
 def test_sokoban_state_reward_example_uses_the_small_shaping_budget():
@@ -281,16 +250,10 @@ def test_sokoban_state_reward_example_uses_the_small_shaping_budget():
         assert config["response_length_per_turn"] == 512
         assert "reward_mode" not in env
         assert env["strict_format"] is True
-        assert env["format_reward"] == "${oc.env:SOKOBAN_FORMAT_REWARD,0.03}"
-        assert env["state_reward"]["state_estimation"]["reward"] == (
-            "${oc.env:STATE_ESTIMATION_REWARD,0.03}"
-        )
-        assert env["state_reward"]["transition_prediction"]["reward"] == (
-            "${oc.env:TRANSITION_PREDICTION_REWARD,0.03}"
-        )
-        assert env["state_reward"]["score_base"] == (
-            "${oc.env:STATE_REWARD_SCORE_BASE,0.334}"
-        )
+        assert env["format_reward"] == 0.03
+        assert env["state_reward"]["state_estimation"]["reward"] == 0.03
+        assert env["state_reward"]["transition_prediction"]["reward"] == 0.03
+        assert env["state_reward"]["score_base"] == 0.334
         shaping_cap = config["max_turns"] * (0.03 + 0.03 + 0.03)
         assert shaping_cap == pytest.approx(0.45)
 
@@ -413,3 +376,20 @@ def test_no_comment_hides_inside_a_line_continuation(path):
         f"{path}: these follow a line continuation, so they are arguments and not "
         f"comments: {offenders}"
     )
+
+
+@pytest.mark.parametrize("script", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+def test_one_seed_drives_every_component(script):
+    """Every script sets only the top-level seed (default 1); each component reads ${seed}."""
+    cfg = effective(script)
+    assert cfg["seed"] == "1"
+    seeds = {k: v for k, v in cfg.items() if k != "seed" and re.search(r"(^|[._])(random_)?seed$", k)}
+    assert seeds and all(v == "${seed}" for v in seeds.values()), seeds
+
+
+@pytest.mark.parametrize("script", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+def test_scripts_turn_off_the_sglang_vlm_cache(script):
+    """sglang's VLM cache serves stale image embeddings after a weight sync, so every
+    script exports SGLANG_VLM_CACHE_SIZE_MB=0 for the training process."""
+    _, environ = launch(script)
+    assert environ.get("SGLANG_VLM_CACHE_SIZE_MB") == "0"

@@ -110,7 +110,7 @@ envs:
       top_p: 1.0
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_primitive_skill
+  dump_dir: ${fileroot}/rollouts/eval_primitive_skill/${model_name:${backends.openrouter.model}}
   default_max_turns: 3  # matches train/val; 5 was a 67% larger turn budget than the val curve
 
 run:

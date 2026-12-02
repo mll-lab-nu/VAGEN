@@ -5,15 +5,25 @@ confusion:
 
 | | what it sets | where |
 |---|---|---|
-| **The training script** | model, GPUs, batch sizes, budgets — as hydra overrides | `examples/train/<env>/*.sh` |
+| **The training script** | the experiment's hyperparameters, written out in full — model, estimator, batch sizes, budgets, seeds — as hydra overrides | `examples/train/<env>/*.sh` |
 | **The dataset yaml** | which environments, how many, how many turns, per-turn budgets | `data.train_files` / `data.val_files` |
-| **The base config** | everything else, with defaults | [`vagen/configs/vagen_multiturn.yaml`](https://github.com/mll-lab-nu/VAGEN/blob/main/vagen/configs/vagen_multiturn.yaml) |
+| **The base config** | everything shared, with defaults: SGLang rollout, offloading, micro-batching, the VAGEN agent loop, experiment directory | [`vagen/configs/vagen_multiturn.yaml`](https://github.com/mll-lab-nu/VAGEN/blob/main/vagen/configs/vagen_multiturn.yaml) |
 
-!!! warning "`training_defaults.flags` overrides the base config"
-    Every shipped script sources `vagen/configs/training_defaults.flags`, and it wins over
-    `vagen_multiturn.yaml`. It selects SGLang and sets the shared prompt and worker
-    defaults. A model launcher can override these values later, and extra command-line
-    arguments win last.
+A script is a block of user-adjustable variables followed by one
+`python3 -m vagen.training.main ...` call; arguments appended on the command line come last
+and win. `python3 -m vagen.training.main` loads `vagen_multiturn.yaml` by itself and finds
+verl's configs as the installed `verl` package, so no script sets a config path,
+`PYTHONPATH` or a verl checkout. Relative data yamls and the experiment directory
+(`exps/<project_name>/<experiment_name>` by default) are resolved against the VAGEN
+checkout, so a script runs from any directory.
+
+| shared knob | default | meaning |
+|---|---|---|
+| `seed` | `1` | one seed for data order, rollout sampling and FSDP init |
+| `full_determinism` | `True` | bit-reproducible rollouts and training; pass `full_determinism=False` with `trainer.use_v1=True` |
+| `trainer.experiment_dir` | `exps/${trainer.project_name}/${trainer.experiment_name}` | checkpoints, rollout and validation dumps |
+| `data.env_overrides` | — | deep-merged into every env spec's `config`, train and val: `+data.env_overrides.state_reward.scorer=exact` |
+| `data.train_env_overrides` | — | the same, training data only (training-only shaping such as `state_reward.prediction_scoring`) |
 
 ---
 
@@ -194,7 +204,7 @@ envs:
 | `n_envs` | number of instances |
 | `data_source` | label only |
 | `seed` | see **Seeds** |
-| `seed_list` | explicit seeds, at least `n_envs` of them; overrides `seed` |
+| `seed_list` | explicit seeds, at least `n_envs` of them; overrides `seed`. A string `seeds.yaml:test` reads list `test` from a yaml beside this one (training data only) |
 | `max_turns` | environment steps per episode. A **cap**, not an expectation |
 | `response_length_per_turn` | hard cap on one generation — it becomes `max_tokens` |
 | `max_env_response_per_turn` | ceiling on one observation; over it the text is cut. Default 2048 |
@@ -352,8 +362,8 @@ There are two halves to it:
 
 Sokoban already ships a spec. A complete working example is
 [`examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh)
-— the `sr` in the name. It starts the judge, waits for `/health`, and reaps it on exit; its
-train/validation yaml files contain:
+— the `sr` in the name. It sources `scripts/start_judge.sh`, which starts the judge, waits for
+`/health`, and reaps it on exit; its train/validation yaml files contain:
 
 ```yaml
 envs:
@@ -363,14 +373,30 @@ envs:
         state_estimation:      {enable: true, reward: 0.03}
         transition_prediction: {enable: true, reward: 0.03}
         score_base: 0.334
-        judge_base_url: ${oc.env:JUDGE_BASE_URL,http://127.0.0.1:8123/v1}
-        judge_model: ${oc.env:JUDGE_MODEL,Qwen/Qwen3-4B-Instruct-2507}
+        judge_base_url: http://127.0.0.1:8123/v1
+        judge_model: Qwen/Qwen3-4B-Instruct-2507
 ```
 
 Before spending GPU time on it, check the judge can actually do the conversion on your
 environment: `JUDGE_URL=http://127.0.0.1:8123/v1 python tools/judge_eval.py` scores it
 against hand-labelled cases. A judge that reads the descriptions wrong pays a reward
 signal that looks like learning.
+
+A launcher changes any of these without its own yaml copy through `data.env_overrides`.
+[`train_bi_level_gae_sr_qwen25vl3b.sh`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh)
+scores exactly against the true layout, so it needs no judge:
+
+```bash
++data.env_overrides.state_reward.scorer=exact \
++data.env_overrides.state_reward.score_base=0.432 \
++data.train_env_overrides.state_reward.prediction_scoring=change \
+```
+
+To run the bi-level SR scripts (sokoban and frozenlake) with a judge instead, follow the
+header comment of the script: add `source "$(dirname "$0")/../../../scripts/start_judge.sh"`
+above the python call, change `scorer=exact` to `scorer=judge`, and lower
+`actor_rollout_ref.rollout.gpu_memory_utilization` from 0.6 to 0.5 so the judge (TP4,
+about 14 GB) and the actor update fit on the same GPUs.
 
 **`state_estimation`** scores the `<perception>`, i.e. the state the agent acted *from*.
 **`transition_prediction`** scores the `<prediction>`, the state it acted *into*. They switch
@@ -401,7 +427,7 @@ that earned it, keeping reward production independent of the selected estimator.
 ## Asynchronous trainer
 
 Training preserves the established V0 trainer by default. Append the single override
-`trainer.use_v1=true` to any launcher to select verl V1 `colocate_async`. The entrypoint
+`trainer.use_v1=true full_determinism=False` to any launcher to select verl V1 `colocate_async`. The entrypoint
 then enables TransferQueue, selects VAGEN's TQ agent-loop manager, and enables rollout
 cache offload; those derived settings should not be toggled independently.
 
@@ -426,20 +452,20 @@ trainer:
   val_log_select: balanced        # balanced | first | failures | successes | worst | best
   save_best_actor: true
   # +best_actor_metric: reward       # <var> in <var>/mean@1; e.g. traj_success
-  # +best_actor_data_source: dev     # one source, or dev; unset = every non-test source
+  # +best_actor_data_source: dev     # one source, or dev; unset = every non-test source (the dev split)
   # +best_actor_mode: max            # max | min
-  save_freq: 100                  # ★ NOT the default. verl's is -1, i.e. never save
+  save_freq: 100                  # ★ set in vagen_multiturn.yaml; verl's own default is -1, never save
   max_actor_ckpt_to_keep: 1
   max_critic_ckpt_to_keep: 1
-  rollout_data_dir: ...           # per-step rollout dumps, as jsonl
-  validation_data_dir: ...        # the same for validation. Every shipped script sets it
+  rollout_data_dir: ${trainer.experiment_dir}/rollout_data      # per-step rollout dumps, as jsonl
+  validation_data_dir: ${trainer.experiment_dir}/validation     # the same for validation
   replace_image_tokens_for_logging: true
   log_image: {enable: false, max_pending: 2, png_compress_level: 0}
 ```
 
-!!! danger "`save_freq` has no useful default"
-    verl's default is `-1` — never checkpoint. Every shipped script sets it by hand; a
-    script written from this block without it trains for days and saves nothing.
+!!! danger "`save_freq` comes from vagen_multiturn.yaml, not verl"
+    verl's default is `-1` — never checkpoint. `vagen_multiturn.yaml` sets `100`; a launcher
+    that loads verl's `ppo_trainer` directly instead trains for days and saves nothing.
 
 !!! tip "Set `save_freq` against your wall clock"
     A requeued job resumes from the last checkpoint (`resume_mode: auto`), so `save_freq` is

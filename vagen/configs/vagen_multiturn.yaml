@@ -4,56 +4,132 @@
 # ============================================================================
 
 hydra:
-  # Relative, so it resolves against the working directory and only works when that is
-  # the repo root -- from anywhere else hydra reports "Could not load 'ppo_trainer'" with
-  # a search path reading `file://file:../../verl/...`. Every caller overrides it with an
-  # absolute one; this is the fallback, not the mechanism.
+  # verl is pip-installed (scripts/install.sh), so its configs are found as a package
+  # and no launcher has to locate a verl checkout or put it on PYTHONPATH.
   searchpath:
-    - file:../../verl/verl/trainer/config
+    - pkg://verl.trainer.config
 
 defaults:
   - ppo_trainer    # Base PPO trainer config (actor/critic/rollout/algorithm defaults)
   - env_registry   # Environment registry (maps env names -> impl classes, e.g. Sokoban, FrozenLake)
   - _self_         # This file's values override the above defaults
 
+# One seed for data order, rollout sampling and FSDP init; pass seed=N to change all of them.
+seed: 1
+# Bit-reproducible rollouts and training. Not supported with trainer.use_v1=True.
+full_determinism: True
+
 # ============================================================================
 # Data Configuration
 # ============================================================================
 data:
-  max_prompt_length: 9000          # Max token length for input prompts (system prompt + first user turn message)
-  max_response_length: 8000        # Max token length for first assistant turn response + subsequent multi-turn messages
-  train_batch_size: 128            
+  max_prompt_length: 1000          # Max token length for input prompts (system prompt + first user turn message)
+  max_response_length: 4000        # Max token length for first assistant turn response + subsequent multi-turn messages
+  train_batch_size: 128
+  seed: ${seed}
   return_raw_chat: True            
   return_multi_modal_inputs: True
   apply_chat_template_kwargs:
     enable_thinking: False                # Whether to apply a chat template that encourages chain-of-thought style reasoning in the assistant's responses
   custom_cls:
-    # Relative, so like hydra.searchpath above it resolves against the working directory
-    # and only works when that is the repo root. Every caller overrides it with an
-    # absolute one; this is the fallback, not the mechanism.
-    path: "vagen/training/dataset.py"
+    path: pkg://vagen.training.dataset
     name: AgenticDataset                
 
 # ============================================================================
 # Actor / Rollout / Reference Model Configuration
 # ============================================================================
 actor_rollout_ref:
-  hybrid_engine: True   
+  hybrid_engine: True
+  model:
+    use_remove_padding: True
+    use_fused_kernels: True
+    enable_gradient_checkpointing: True
+  actor:
+    optim:
+      lr: 1e-6
+    ppo_mini_batch_size: 32
+    ppo_micro_batch_size_per_gpu: 1
+    use_kl_loss: False
+    entropy_coeff: 0.0
+    data_loader_seed: ${seed}
+    checkpoint:
+      save_contents: ['model', 'hf_model', 'optimizer', 'extra']
+    fsdp_config:
+      param_offload: True
+      optimizer_offload: True
+      seed: ${seed}
+      full_determinism: ${full_determinism}
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    fsdp_config:
+      param_offload: True
+      seed: ${seed}
+      full_determinism: ${full_determinism}
   rollout:
-    name: sglang        
+    name: sglang
+    mode: async
+    seed: ${seed}
+    full_determinism: ${full_determinism}
+    tensor_model_parallel_size: 1
+    gpu_memory_utilization: 0.6
+    max_num_batched_tokens: 10000
+    enforce_eager: True
+    enable_chunked_prefill: True
+    log_prob_micro_batch_size_per_gpu: 1
+    skip_tokenizer_init: False
     # verl's V1 agent-loop sampling adapter reads this field directly, while the
     # rollout YAML shipped by the pinned verl revision does not define it yet.
     repetition_penalty: 1.0
+    # The legacy separated trainer performs its first weight sync before putting SGLang to
+    # sleep. Disabling cache offload avoids an invalid resume-before-sleep transition.
     free_cache_engine: False
     multi_turn:
-      enable: True       
+      enable: True
+    engine_kwargs:
+      sglang:
+        random_seed: ${seed}
     agent:
+      # Selects VAGEN's multi-output agent loop instead of verl's default rollout path.
+      # agent_loop_config_path is filled in by vagen.training.main (vagen/configs/agent_v2.yaml).
       agent_loop_manager_class: vagen.training.agent_loop.multi_output.MultiOutputAgentLoopManager
+
+# ============================================================================
+# Critic Configuration
+# critic.enable stays experiment-specific: enabling it here would build and train a
+# critic for GRPO as well as GAE.
+# ============================================================================
+critic:
+  optim:
+    lr: 1e-5
+  model:
+    path: ${actor_rollout_ref.model.path}
+    use_remove_padding: True
+    enable_gradient_checkpointing: True
+  ppo_micro_batch_size_per_gpu: 1
+  data_loader_seed: ${seed}
+  fsdp:
+    param_offload: True
+    optimizer_offload: True
+    seed: ${seed}
+    full_determinism: ${full_determinism}
 
 # ============================================================================
 # Trainer Configuration
 # ============================================================================
 trainer:
+  project_name: vagen_experiments
+  experiment_name: ???             # every launcher names its run
+  # Checkpoints, rollouts and validation dumps. Relative paths are resolved against the
+  # VAGEN checkout by vagen.training.main, so a run lands in the same place from any cwd.
+  experiment_dir: exps/${trainer.project_name}/${trainer.experiment_name}
+  default_local_dir: ${trainer.experiment_dir}/verl_checkpoints
+  rollout_data_dir: ${trainer.experiment_dir}/rollout_data
+  validation_data_dir: ${trainer.experiment_dir}/validation
+  nnodes: 1
+  n_gpus_per_node: 4
+  critic_warmup: 0
+  save_freq: 100
+  test_freq: 20
   # Compatibility default. Set true as the only required knob for colocate_async;
   # the entrypoint derives TransferQueue, manager, and cache-offload settings.
   use_v1: False
@@ -161,6 +237,8 @@ transfer_queue:
 # Algorithm Configuration
 # ============================================================================
 algorithm:
+  kl_ctrl:
+    kl_coef: 0.0
   gamma: 1.0
   lam: 1.0
   # VAGEN's default, overriding verl's `gae` from ppo_trainer.yaml. verl's own estimators
