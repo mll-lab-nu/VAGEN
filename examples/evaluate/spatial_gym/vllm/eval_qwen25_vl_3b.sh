@@ -1,53 +1,29 @@
-#!/bin/bash
-# Evaluate on SpatialGym against a local vLLM server.
+#!/usr/bin/env bash
+# spatial_gym | evaluate Qwen2.5-VL-3B-Instruct served locally by vLLM
 #
-# vLLM is an explicit alternative to the default SGLang backend.
+#   MODEL_PATH=/path/to/checkpoint bash examples/evaluate/spatial_gym/vllm/eval_qwen25_vl_3b.sh [overrides...]
 #
-#   MODEL_PATH=/path/to/model bash examples/evaluate/spatial_gym/vllm/eval_qwen25_vl_3b.sh
-#
-# Any extra argument is forwarded to run_eval as a hydra override:
-#
-#   ... eval_qwen25_vl_3b.sh 'envs.0.harness=no_concat'
-set -eo pipefail
+# Overrides go to examples/evaluate/spatial_gym/config_1room.yaml, e.g. envs.0.harness=no_concat.
+# Results: <fileroot>/rollouts/<env>/<model name>, named from MODEL_PATH.
+# Needs the room dataset: hf download yw12356/spatial_gym_dataset --repo-type dataset \
+#     --local-dir vagen/envs/spatial_gym/room_data
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG="${CONFIG:-${SCRIPT_DIR}/../config_1room.yaml}"
-V="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
-# shellcheck source=../../common.sh
-source "${SCRIPT_DIR}/../../common.sh"
+set -xeuo pipefail
 
-MODEL_PATH="${MODEL_PATH:-Qwen/Qwen2.5-VL-3B-Instruct}"
-# Not 8000: keeps the policy server clear of the environment servers other envs use.
-PORT="${PORT:-8311}"
-TP_SIZE="${TP_SIZE:-1}"
-MEM_FRACTION="${MEM_FRACTION:-0.55}"
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}"
-MAX_IMAGES="${MAX_IMAGES:-16}"
+# ---- user-adjustable ----
+MODEL_PATH=${MODEL_PATH:-Qwen/Qwen2.5-VL-3B-Instruct}
+PORT=${PORT:-8311}
+TP=${TP:-1}
+MEM_FRACTION=${MEM_FRACTION:-0.55}
+MAX_MODEL_LEN=${MAX_MODEL_LEN:-32768}
+MAX_IMAGES=${MAX_IMAGES:-16}
+# ---- end user-adjustable ----
 
-fileroot="${VAGEN_EVAL_ROOT:-${V}/eval_runs}"
-# The env name belongs in the path: rollouts are keyed on (env, seed, tag, model) and
-# resume skips on a match, so two envs sharing a directory skip each other.
-MODEL_NAME="${MODEL_NAME:-$(vagen_model_name "${MODEL_PATH}")}"
-DUMP_DIR="${DUMP_DIR:-${fileroot}/rollouts/eval_spatial_gym/${MODEL_NAME}}"
-LOG_DIR="${fileroot}/logs"; mkdir -p "$LOG_DIR" "$DUMP_DIR"
+source "$(dirname "$0")/../../serve.sh"
+serve_vllm
 
-# ★ The room dataset is not tracked in git (vagen/envs/spatial_gym/room_data is gitignored),
-# so a fresh clone dies inside the first env reset with a bare file-not-found.
-if [ ! -d "$V/vagen/envs/spatial_gym/room_data/1-room" ]; then
-  echo "spatial_gym needs its room dataset, which is not tracked in git:" >&2
-  echo "  hf download yw12356/spatial_gym_dataset --repo-type dataset \\" >&2
-  echo "     --local-dir $V/vagen/envs/spatial_gym/room_data" >&2
-  exit 1
-fi
-
-vagen_serve_vllm "$MODEL_PATH" "$PORT" "$TP_SIZE" "$MEM_FRACTION" \
-                 "$MAX_MODEL_LEN" "$MAX_IMAGES" "${LOG_DIR}/vllm_server_$$.log"
-
-python -m vagen.evaluation --config "${CONFIG}" \
-  backends.openrouter.base_url="http://127.0.0.1:${PORT}/v1" \
-  backends.openrouter.model="${MODEL_PATH}" \
-  backends.openrouter.api_key=EMPTY \
-  fileroot="${fileroot}" \
-  experiment.dump_dir="${DUMP_DIR}" \
-  "$@" \
-  2>&1 | tee "${LOG_DIR}/eval_$$.log"
+python3 -m vagen.evaluation --config "$(dirname "$0")/../config_1room.yaml" \
+    backends.openrouter.base_url="http://127.0.0.1:${PORT}/v1" \
+    backends.openrouter.model="${MODEL_PATH}" \
+    backends.openrouter.api_key=EMPTY \
+    "$@"

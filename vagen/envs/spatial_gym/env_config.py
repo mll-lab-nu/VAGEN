@@ -70,9 +70,16 @@ class SpatialGymConfig:
 
     def __post_init__(self):
         """Validate configuration parameters."""
+        self._resolve_data_dir()
         self._validate_exp_type()
         self._validate_field_of_view()
         self._validate_eval_tasks()
+
+    def _resolve_data_dir(self):
+        """A relative data_dir is taken from the VAGEN checkout, not the worker's cwd."""
+        if not os.path.isabs(self.data_dir):
+            root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+            self.data_dir = os.path.join(root, self.data_dir)
 
     def _validate_exp_type(self):
         """Validate exp_type parameter."""

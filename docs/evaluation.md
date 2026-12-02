@@ -48,9 +48,9 @@ budget, a model may spend the complete per-turn response allowance before emitti
 
 ## Evaluating a checkpoint you trained
 
-Training writes to `trainer.default_local_dir`, which every shipped script sets to
-`$V/exps/$PROJECT_NAME/$EXPERIMENT_NAME/verl_checkpoints`. What lands there depends on
-`actor_rollout_ref.actor.checkpoint.save_contents`; the scripts ship
+Training writes to `trainer.default_local_dir`, which `vagen_multiturn.yaml` sets to
+`exps/<project_name>/<experiment_name>/verl_checkpoints` under the VAGEN checkout. What
+lands there depends on `actor_rollout_ref.actor.checkpoint.save_contents`; the default is
 `['model','hf_model','optimizer','extra']`, and it is **`hf_model`** you want — a plain
 HuggingFace directory that either local engine can serve directly.
 
@@ -74,10 +74,10 @@ dev (never test) data sources: by default the mean reward across them;
     Rollouts are keyed on `(env, seed, tag_id, model)` and `resume: skip_completed` skips
     on a match. Two checkpoints evaluated into one dump directory are kept apart by the
     model field, but the *summary* is per-directory, so two checkpoints sharing one would
-    have the second overwrite the first's `summary.json`. Every launcher puts
-    `$MODEL_NAME` in the path for that reason, and derives it with `vagen_model_name`
-    (`examples/evaluate/common.sh`) rather than `basename` — every verl checkpoint's
-    basename is the literal string `huggingface`, `best_actor/` included.
+    have the second overwrite the first's `summary.json`. Every shipped eval config therefore
+    ends `experiment.dump_dir` in `${model_name:${backends.openrouter.model}}`, which names
+    the run and step (`vagen/evaluation/model_name.py`) rather than using `basename` — every
+    verl checkpoint's basename is the literal string `huggingface`, `best_actor/` included.
 
 ## Comparing context policies
 

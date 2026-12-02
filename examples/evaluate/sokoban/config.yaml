@@ -86,7 +86,7 @@ envs:
       top_p: 1.0
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_sokoban
+  dump_dir: ${fileroot}/rollouts/eval_sokoban/${model_name:${backends.openrouter.model}}
   default_max_turns: 5
 
 run:

@@ -42,7 +42,7 @@ envs:
       top_p: 1.0
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_spatial_gym_1room
+  dump_dir: ${fileroot}/rollouts/eval_spatial_gym_1room/${model_name:${backends.openrouter.model}}
   default_max_turns: 11
 
 run:

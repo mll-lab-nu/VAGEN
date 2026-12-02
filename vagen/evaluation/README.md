@@ -47,7 +47,7 @@ envs:
       top_p: 1.0                          # terms and a rerun does not reproduce
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_frozenlake   # rollout output root
+  dump_dir: ${fileroot}/rollouts/eval_frozenlake/${model_name:${backends.openrouter.model}}   # one directory per model/checkpoint
   default_max_turns: 5                              # fallback if env omits max_turns
 
 run:

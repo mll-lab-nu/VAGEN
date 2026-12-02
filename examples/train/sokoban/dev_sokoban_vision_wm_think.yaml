@@ -1,36 +1,10 @@
-# Dev split for test_sokoban_vision_wm_think.yaml: the first 256 seeds of dev_sokoban_vision_sr.yaml.
-# max_turns is 5, the published setting and the one every run in this repo uses. The repo
-# used to ship 20 here and rely on the cluster wrapper to normalise it, which left a
-# standalone run with an episode that could not fit its response region:
-#   20 x 512 + 19 x 256 = 15104   against  data.max_response_length=4000
-# At 5 it is 5 x 512 + 4 x 256 = 3584 and the startup warning goes away for a real reason.
-#
-# ★ If you change this, change trainer.compact_budget with it. The compact arm is sized so
-# that a conversation buys about three turns before it has to summarise; a cap that lets a
-# whole episode fit inside one conversation means compaction never fires and that arm
-# silently measures concat instead. See train_default_gae_compact_qwen25vl3b.sh.
+# Dev split for test_sokoban_vision_wm_think.yaml: seeds 40001-40256, disjoint from train and test.
+# The best actor is selected on this split; test is reported only.
 envs:
   - name: Sokoban
     n_envs: 256
     data_source: sokoban_dev
-    seed_list: [
-      40002, 40008, 40014, 40033, 40047, 40053, 40068, 40070, 40075, 40080, 40092, 40094, 40097, 40101, 40107, 40113,
-      40115, 40126, 40130, 40166, 40167, 40168, 40173, 40180, 40183, 40193, 40201, 40203, 40209, 40216, 40218, 40222,
-      40225, 40234, 40237, 40241, 40249, 40250, 40253, 40262, 40264, 40269, 40275, 40278, 40292, 40297, 40321, 40326,
-      40327, 40330, 40340, 40341, 40355, 40372, 40380, 40382, 40384, 40388, 40404, 40416, 40424, 40427, 40434, 40442,
-      40443, 40461, 40463, 40470, 40485, 40509, 40517, 40546, 40550, 40561, 40604, 40607, 40622, 40641, 40647, 40654,
-      40661, 40668, 40669, 40674, 40703, 40707, 40718, 40728, 40731, 40737, 40742, 40743, 40746, 40754, 40771, 40782,
-      40791, 40817, 40820, 40823, 40835, 40844, 40857, 40860, 40871, 40880, 40884, 40890, 40891, 40902, 40912, 40920,
-      40931, 40938, 40939, 40943, 40952, 40957, 40966, 40968, 40984, 40990, 40992, 40999, 41008, 41013, 41015, 41017,
-      41022, 41025, 41031, 41050, 41051, 41052, 41054, 41057, 41064, 41065, 41085, 41086, 41093, 41117, 41125, 41143,
-      41144, 41146, 41151, 41153, 41162, 41164, 41165, 41167, 41168, 41172, 41178, 41193, 41194, 41198, 41208, 41259,
-      41263, 41271, 41273, 41274, 41290, 41300, 41302, 41304, 41311, 41321, 41328, 41338, 41345, 41346, 41347, 41349,
-      41358, 41372, 41380, 41390, 41400, 41407, 41413, 41416, 41431, 41438, 41462, 41463, 41488, 41494, 41509, 41515,
-      41517, 41520, 41555, 41559, 41565, 41570, 41595, 41611, 41613, 41620, 41622, 41624, 41627, 41647, 41669, 41675,
-      41683, 41695, 41702, 41703, 41704, 41724, 41740, 41741, 41743, 41749, 41757, 41759, 41760, 41770, 41772, 41779,
-      41780, 41821, 41840, 41842, 41848, 41849, 41859, 41865, 41868, 41872, 41874, 41879, 41882, 41903, 41905, 41910,
-      41919, 41921, 41936, 41947, 41958, 41992, 41998, 42003, 42019, 42033, 42041, 42048, 42061, 42077, 42080, 42088,
-    ]
+    seed: [40001,40256,1]
     max_turns: 5
     response_length_per_turn: 512
     # Match training: InternVL3.5 needs 278-292 tokens for a continuation, while

@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# navigation | evaluate against any OpenAI-compatible endpoint named in the config
+#
+#   bash examples/evaluate/navigation/run_eval.sh [config.yaml] [overrides...]
+#   e.g. ... run_eval.sh examples/evaluate/navigation/config.yaml backends.openrouter.model=openai/gpt-4o
 
-# Before running, start the navigation server in another terminal:
-#   python -m vagen.envs.navigation.serve
+set -xeuo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG="${1:-$SCRIPT_DIR/config.yaml}"
-shift 2>/dev/null || true
-
-# Beside the results, not in whatever directory you happened to be in.
-LOG_DIR="${VAGEN_EVAL_ROOT:-$SCRIPT_DIR/eval_runs}/logs"
-mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/run_$$.log"
-
-python -m vagen.evaluation --config "$CONFIG" "$@" \
-  2>&1 | tee "${LOG_FILE}"
+python3 -m vagen.evaluation --config "${1:-$(dirname "$0")/config.yaml}" "${@:2}"

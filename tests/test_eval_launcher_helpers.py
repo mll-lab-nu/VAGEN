@@ -1,4 +1,4 @@
-"""`examples/evaluate/common.sh`, which decides where an eval writes its results.
+"""`vagen/evaluation/model_name.py`, which decides where an eval writes its results.
 
 The dump directory carries the model name, and summary.json is per-directory. Two
 checkpoints that derive the same name therefore land in one directory and the second
@@ -7,7 +7,8 @@ name, exit 0, nothing in the output saying so.
 
 Every launcher got this wrong in one of two ways: `basename`, which is the literal string
 `huggingface` for every verl checkpoint, or a hardcoded constant. It is shell, so nothing
-in the suite could have caught either.
+in the suite could have caught either. The name is now derived in Python, by the
+`${model_name:...}` resolver every eval config uses for experiment.dump_dir.
 """
 
 from __future__ import annotations
@@ -18,19 +19,12 @@ import subprocess
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_COMMON = os.path.join(_ROOT, "examples/evaluate/common.sh")
 
 
 def _model_name(path: str) -> str:
-    #: `set -eo pipefail` as the launchers run it -- `grep -oE` exits 1 on no match, and a
-    #: helper that dies on the hub-id case would take the launcher with it.
-    out = subprocess.run(
-        ["bash", "-c", f'set -eo pipefail; source "{_COMMON}"; vagen_model_name "$1"',
-         "_", path],
-        capture_output=True, text=True, cwd=_ROOT,
-    )
-    assert out.returncode == 0, f"vagen_model_name exited {out.returncode}: {out.stderr}"
-    return out.stdout.strip()
+    from vagen.evaluation.model_name import model_name
+
+    return model_name(path)
 
 
 @pytest.mark.parametrize("path,expected", [
@@ -70,23 +64,16 @@ def test_a_local_directory_keeps_its_own_name(tmp_path):
     assert _model_name(str(d)) == "my-local-model"
 
 
-def test_every_launcher_derives_the_name_rather_than_hardcoding_one():
-    """★ The reason common.sh exists. The original sglang launchers hardcoded a constant,
-    so every checkpoint scored through them landed in one directory."""
+def test_every_eval_config_names_its_dump_directory_after_the_model():
+    """★ The original sglang launchers hardcoded a constant, so every checkpoint scored
+    through them landed in one directory. Every config now derives it from the model."""
     import glob
-    import re
 
-    launchers = sorted(glob.glob(os.path.join(_ROOT, "examples/evaluate/*/*/eval_*.sh")))
-    assert launchers, "no launchers found; the glob is wrong, not the repo empty"
-    # The ASSIGNMENT, not the substring: every one of these files mentions
-    # `vagen_model_name` in the comment explaining why, so a plain `in text` passes against
-    # a launcher that has gone back to a hardcoded constant.
-    assign = re.compile(r'^\s*MODEL_NAME=.*\$\(vagen_model_name\s', re.M)
-    source = re.compile(r'^\s*source\s+.*common\.sh"', re.M)
-    for path in launchers:
-        text = open(path).read()
-        rel = os.path.relpath(path, _ROOT)
-        assert assign.search(text), (
-            f"{rel} does not set MODEL_NAME from vagen_model_name, so two checkpoints "
-            f"scored through it share a dump directory")
-        assert source.search(text), f"{rel} does not source the shared helpers"
+    from vagen.evaluation.cli import _load_config
+
+    configs = sorted(glob.glob(os.path.join(_ROOT, "examples/evaluate/*/config*.yaml")))
+    assert configs, "no eval configs found; the glob is wrong, not the repo empty"
+    ckpt = "/x/exps/p/run1/verl_checkpoints/global_step_200/actor/huggingface"
+    for path in configs:
+        cfg = _load_config(path, [f"backends.openrouter.model={ckpt}"])
+        assert cfg.experiment.dump_dir.endswith("/run1-global_step_200"), path

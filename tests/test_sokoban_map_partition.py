@@ -26,7 +26,11 @@ VAL_CONFIGS = (
 
 
 def _spec(path):
-    return yaml.safe_load(path.read_text())["envs"][0]
+    spec = yaml.safe_load(path.read_text())["envs"][0]
+    if isinstance(spec.get("seed_list"), str):  # `seeds.yaml:<key>`
+        file, key = spec["seed_list"].split(":")
+        spec["seed_list"] = yaml.safe_load((path.parent / file).read_text())[key]
+    return spec
 
 
 def test_room_partition_is_stable_and_complementary():

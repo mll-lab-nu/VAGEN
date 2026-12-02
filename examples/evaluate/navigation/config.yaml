@@ -104,7 +104,7 @@ envs:
       top_p: 1.0
 
 experiment:
-  dump_dir: ${fileroot}/rollouts/eval_navigation
+  dump_dir: ${fileroot}/rollouts/eval_navigation/${model_name:${backends.openrouter.model}}
   default_max_turns: 10
 
 run:

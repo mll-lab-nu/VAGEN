@@ -17,6 +17,7 @@ from omegaconf import DictConfig, OmegaConf, open_dict
 
 from vagen.envs import get_env_cls
 from vagen.evaluation.backends import REGISTRY  # noqa: F401  populate registry
+from vagen.evaluation.model_name import model_name
 from vagen.evaluation.runner import NORMAL_FINISH_REASONS, run_eval_parallel
 from vagen.evaluation.seeding import generate_seeds_for_spec
 from vagen.evaluation.summary import write_rollouts_summary_from_dump
@@ -26,6 +27,9 @@ from vagen.evaluation.summary import write_rollouts_summary_from_dump
 #: the user had no way to recognise as fictional. A config names the environments to run;
 #: there is nothing sensible to guess.
 _EXAMPLE_CONFIGS_DIR = "examples/evaluate"
+
+# experiment.dump_dir: ${fileroot}/rollouts/<env>/${model_name:${backends.openrouter.model}}
+OmegaConf.register_new_resolver("model_name", model_name, replace=True)
 
 
 logger = logging.getLogger("vagen.evaluation.cli")

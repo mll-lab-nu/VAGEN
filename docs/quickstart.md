@@ -11,7 +11,8 @@
   (navigation, spatial_gym, and the state-reward judge), 2, or 1 — check the script you
   intend to run. `default_gae` and `ppo` also train a critic the size of the actor, so a
   3B run holds two 3B models plus the rollout engine; A100-80G class cards are what these
-  were developed on. Lower `n_gpus_per_node` and `data.train_batch_size` together.
+  were developed on. Lower `n_gpus_per_node` and `data.train_batch_size` together, e.g.
+  `NGPUS_PER_NODE=2 bash <script> data.train_batch_size=64`.
 - Conda (recommended)
 
 ### Setup

@@ -143,8 +143,12 @@ bash examples/train/sokoban/train_default_gae_qwen25vl3b.sh
 bash examples/train/sokoban/train_ppo_no_concat_qwen25vl3b.sh
 bash examples/train/sokoban/train_default_gae_compact_qwen25vl3b.sh
 
-# Qwen2.5-VL: default GAE with state reward
+# Qwen2.5-VL: state reward -- LLM judge (started by the script) / exact bi-level GAE recipe
 bash examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh
+bash examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh
+
+# Any hydra override can be appended, e.g. more GPUs and another seed
+bash examples/train/sokoban/train_default_gae_qwen25vl3b.sh trainer.n_gpus_per_node=8 seed=2
 
 # Qwen3-VL, Qwen3.5 non-thinking, InternVL3.5 and GLM-4.6V-Flash accept
 # HARNESS=concat|no_concat|compact (concat is the default).
@@ -163,7 +167,7 @@ bash examples/train/sokoban/train_default_gae_internvl35_2b.sh \
 
 See [Configuration](docs/configuration.md) for harnesses, estimators, model-specific flags,
 and state-reward settings. Training keeps the established V0 path by default. Append
-`trainer.use_v1=true` to any launcher to select verl V1 `colocate_async`; see
+`trainer.use_v1=true full_determinism=False` to any launcher to select verl V1 `colocate_async`; see
 [Colocated asynchronous training](docs/colocate-async.md) for its queue, straggler, and
 token-reward contracts.
 

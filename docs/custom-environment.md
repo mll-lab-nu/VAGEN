@@ -58,7 +58,10 @@ You can follow the Sokoban examples as templates:
 
 ## Step 4: Create a Training Script
 
-Write your training script based on [`examples/train/sokoban/train_default_gae_qwen25vl3b.sh`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/train_default_gae_qwen25vl3b.sh)
+Write your training script based on [`examples/train/sokoban/train_default_gae_qwen25vl3b.sh`](https://github.com/mll-lab-nu/VAGEN/blob/main/examples/train/sokoban/train_default_gae_qwen25vl3b.sh):
+a few user-adjustable variables and one `python3 -m vagen.training.main` call that points
+`data.train_files` / `data.val_files` at your yamls and writes out the hyperparameters;
+anything it leaves out comes from `vagen/configs/vagen_multiturn.yaml`.
 
 Use the same environment config for evaluation. Training and evaluation share the harness
 and environment construction path, so a separate evaluation-only parser or runner is not

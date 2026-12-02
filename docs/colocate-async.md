@@ -48,10 +48,11 @@ actor_rollout_ref:
       agent_loop_manager_class: vagen.training.agent_loop.multi_output.MultiOutputAgentLoopManager
 ```
 
-Opt into colocate_async with one command-line override:
+Opt into colocate_async on the command line (full determinism is not available under V1,
+see below):
 
 ```bash
-bash examples/train/sokoban/train_default_gae_qwen25vl3b.sh trainer.use_v1=true
+bash examples/train/sokoban/train_default_gae_qwen25vl3b.sh trainer.use_v1=true full_determinism=False
 ```
 
 The entrypoint derives the complete V1 configuration from that knob:
@@ -89,7 +90,7 @@ when it is larger, and refuses `max_off_policy_strategy=wait`, which would wait 
 stale groups instead of cancelling them. `max_inflight_steps=0` disables both and leaves
 the sampler settings as given. Validation is never cancelled by this limit.
 
-`actor_rollout_ref.rollout.full_determinism` is refused under V1: episodes complete out
+`full_determinism` (on by default in `vagen_multiturn.yaml`) is refused under V1: episodes complete out
 of order and prompt uids are random, so stable episode ids cannot be guaranteed unique.
 
 When a validation sets a new best score and `trainer.save_best_actor` is on, the rollout
