@@ -392,6 +392,12 @@ scores exactly against the true layout, so it needs no judge:
 +data.train_env_overrides.state_reward.prediction_scoring=change \
 ```
 
+To run the bi-level SR scripts (sokoban and frozenlake) with a judge instead, follow the
+header comment of the script: add `source "$(dirname "$0")/../../../scripts/start_judge.sh"`
+above the python call, change `scorer=exact` to `scorer=judge`, and lower
+`actor_rollout_ref.rollout.gpu_memory_utilization` from 0.6 to 0.5 so the judge (TP4,
+about 14 GB) and the actor update fit on the same GPUs.
+
 **`state_estimation`** scores the `<perception>`, i.e. the state the agent acted *from*.
 **`transition_prediction`** scores the `<prediction>`, the state it acted *into*. They switch
 on independently. Enabling either requires the complete canonical WM response; the switches

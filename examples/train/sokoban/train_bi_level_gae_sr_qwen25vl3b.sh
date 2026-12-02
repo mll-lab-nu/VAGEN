@@ -4,6 +4,15 @@
 # Validates on test and dev; the best actor is selected on dev by traj_success.
 # State reward is scored exactly against the true layout, so no judge is started.
 #
+# To score with an LLM judge instead (scripts/launch_judge.sh, Qwen3-4B on :8123):
+#   1. add this line above the python call; it starts the judge, waits for it and
+#      stops it on exit (START_JUDGE=0 to reuse one you already run):
+#        source "$(dirname "$0")/../../../scripts/start_judge.sh"
+#   2. change +data.env_overrides.state_reward.scorer=exact to =judge
+#      (another judge: +data.env_overrides.state_reward.judge_base_url=http://host:port/v1)
+#   3. lower rollout.gpu_memory_utilization=0.6 below to 0.5 so the judge (TP4, ~14 GB)
+#      and the actor update fit on the same GPUs
+#
 #   bash examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh [hydra overrides...]
 #
 # Every value below is passed explicitly; appended overrides win. Shared defaults that

@@ -232,7 +232,8 @@ def test_bi_level_state_reward_scripts_use_the_validated_recipe(env):
         assert cfg[key] == value, key
     assert cfg.get("data.env_overrides.prompt_examples") == ("balanced" if env == "sokoban" else None)
     # the exact scorer needs no judge, so the script does not start one
-    assert "start_judge.sh" not in open(path).read()
+    code = [l for l in open(path) if not l.lstrip().startswith("#")]
+    assert not any("start_judge.sh" in l for l in code)
     assert data_yamls(path) == [os.path.abspath(f"examples/train/{env}/{n}_{env}_vision_sr.yaml")
                                 for n in ("train", "test", "dev")]
 

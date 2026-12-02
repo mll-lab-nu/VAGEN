@@ -144,6 +144,7 @@ bash examples/train/sokoban/train_ppo_no_concat_qwen25vl3b.sh
 bash examples/train/sokoban/train_default_gae_compact_qwen25vl3b.sh
 
 # Qwen2.5-VL: state reward -- LLM judge (started by the script) / exact bi-level GAE recipe
+# (the bi-level script header explains how to switch it to a judge)
 bash examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh
 bash examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh
 
