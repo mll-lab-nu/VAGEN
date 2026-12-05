@@ -716,9 +716,10 @@ class VagenLogicMixin:
         deleted by the next periodic save -- under V0, whose validation runs before the
         save, by the save of the very step that validated whenever ``test_freq`` and
         ``save_freq`` coincide. The path retention holds is now the staging one, gone by
-        the time retention runs. The rename also means a save that dies half-way leaves
-        the previous best whole. (It assumes the actor save is synchronous, as it is on
-        the FSDP engines.)
+        the time retention runs (and, since JamesKrW/verl#7, no longer counted; before, it
+        took a slot and cost one actor checkpoint). The rename also means a save that dies
+        half-way leaves the previous best whole. (It assumes the actor save is synchronous,
+        as it is on the FSDP engines.)
 
         Selection is ``trainer.best_actor_metric`` / ``best_actor_data_source`` /
         ``best_actor_mode``, never on a test split. Worth knowing what the default, mean
