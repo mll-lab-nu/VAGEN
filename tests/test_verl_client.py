@@ -149,7 +149,7 @@ async def test_a_continuing_span_drops_the_template_preamble():
 async def test_rows_carry_the_mask_and_the_scores():
     c = _client()
     r = await c.send([_msg("a")])
-    c.reward(r.conversation_id, 1.0)
+    c.reward_call(r.call_id, 1.0)
 
     row = c.rows()[0]
     assert row.response_mask == [1, 1]

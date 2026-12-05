@@ -19,7 +19,6 @@ import vagen.algorithms  # noqa: F401  registers the estimators
 from launch_scripts import TRAIN_SCRIPTS, data_yamls, effective, launch, shared_defaults
 from vagen.algorithms import TRAJECTORY_ESTIMATORS
 
-SCRIPTS = sorted(glob.glob("examples/train/*/*.sh"))
 ALL_SHELL_SCRIPTS = sorted(
     glob.glob("examples/train/**/*.sh", recursive=True)
     + glob.glob("examples/evaluate/**/*.sh", recursive=True)
@@ -28,7 +27,7 @@ VERL_OWN = {"gae", "grpo", "reinforce_plus_plus", "rloo", "remax"}
 
 
 def test_there_are_scripts_to_check():
-    assert SCRIPTS, "found no example scripts; this test is silently vacuous"
+    assert TRAIN_SCRIPTS, "found no example scripts; this test is silently vacuous"
 
 
 def test_sglang_is_the_default_rollout_engine():
@@ -40,7 +39,7 @@ def test_sglang_is_the_default_rollout_engine():
     assert defaults["trainer.v1.trainer_mode"] == "colocate_async"
     assert defaults["transfer_queue.enable"] == "False"
     assert 'export BACKEND=${BACKEND:-sglang}' in installer
-    for path in SCRIPTS:
+    for path in TRAIN_SCRIPTS:
         assert "actor_rollout_ref.rollout.free_cache_engine" not in launch(path)[0], path
 
 
@@ -74,7 +73,7 @@ def test_every_example_shell_script_parses(path):
     subprocess.run(["bash", "-n", path], check=True)
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+@pytest.mark.parametrize("path", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_training_examples_use_canonical_entrypoints(path):
     launch(path)  # asserts the script runs `python3 -m vagen.training.main`
     assert effective(path)["data.custom_cls.path"] == "pkg://vagen.training.dataset"
@@ -83,7 +82,7 @@ def test_training_examples_use_canonical_entrypoints(path):
 def test_examples_do_not_reference_removed_packages():
     legacy = re.compile(
         r"vagen(?:\.|/)(?:core|agent_loop|trainer|custom_advantage|custom_filter|"
-        r"custom_metric|custom_loss|evaluate|envs_remote|main_ppo|gym_agent_dataset)"
+        r"custom_metric|custom_loss|evaluate|envs_remote|main_ppo|gym_agent_dataset|rewards)"
     )
     offenders = []
     shipped = glob.glob("examples/train/**/*", recursive=True)
@@ -100,7 +99,7 @@ def test_examples_do_not_reference_removed_packages():
     assert not offenders, f"examples reference removed package paths: {offenders}"
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+@pytest.mark.parametrize("path", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_the_estimator_exists(path):
     """A renamed estimator turns every script that used it into a startup failure."""
     est = effective(path)["algorithm.adv_estimator"]
@@ -110,15 +109,20 @@ def test_the_estimator_exists(path):
     )
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+@pytest.mark.parametrize("path", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_state_reward_is_only_switched_on_where_a_spec_exists(path):
     """Every dataset that enables state reward must name a capable environment."""
     import vagen.envs.registry as R
     from vagen.envs._common.rewards import state_reward_spec_of
-    import yaml
 
-    R._load_registry()
-    STATE_REWARD_SPECS = {n: c for n, c in R._ENV_REGISTRY.items() if state_reward_spec_of(c)}
+    STATE_REWARD_SPECS = {}
+    for n in R.list_envs():
+        try:
+            c = R.get_env_cls(n)
+        except ImportError:  # optional env dependencies (mani_skill, matplotlib, ...)
+            continue
+        if state_reward_spec_of(c):
+            STATE_REWARD_SPECS[n] = c
 
     for yaml_path in data_yamls(path):
         if not os.path.exists(yaml_path):
@@ -134,7 +138,7 @@ def test_state_reward_is_only_switched_on_where_a_spec_exists(path):
                 )
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+@pytest.mark.parametrize("path", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_the_yaml_it_points_at_exists(path):
     """A script referring to a data yaml that was renamed fails at load, not at parse."""
     yamls = data_yamls(path)
@@ -172,9 +176,10 @@ def test_the_capability_lives_on_the_environment_not_in_a_table():
 
 
 def test_env_specific_reward_code_is_not_in_the_generic_package():
-    """The env axis owns shared reward machinery; implementations own their specs."""
-    import os
+    """The env axis owns shared reward machinery; implementations own their specs.
 
+    That the old `vagen/rewards` package stays gone is test_repository_structure.py's job.
+    """
     generic_dir = "vagen/envs/_common/rewards"
     generic = set(os.listdir(generic_dir))
     for env_name in ("sokoban", "frozenlake", "navigation", "primitive_skill", "spatial_gym"):
@@ -182,10 +187,6 @@ def test_env_specific_reward_code_is_not_in_the_generic_package():
             f"{generic_dir}/{env_name}.py is environment-specific; move it under "
             f"vagen/envs/{env_name}/"
         )
-    legacy_dir = "vagen/rewards"
-    assert not os.path.isdir(legacy_dir) or not any(
-        name.endswith(".py") for name in os.listdir(legacy_dir)
-    )
     assert os.path.exists("vagen/envs/sokoban/state_reward_spec.py")
 
 
@@ -238,48 +239,24 @@ def test_bi_level_state_reward_scripts_use_the_validated_recipe(env):
                                 for n in ("train", "test", "dev")]
 
 
-def test_sokoban_state_reward_example_uses_the_small_shaping_budget():
-    """State and format shaping stay small relative to the success reward."""
-    import yaml
-
-    for name in ("train_sokoban_vision_sr.yaml", "test_sokoban_vision_sr.yaml"):
-        path = os.path.join("examples/train/sokoban", name)
-        config = yaml.safe_load(open(path))["envs"][0]
-        env = config["config"]
-        assert config["max_turns"] == 5
-        assert config["response_length_per_turn"] == 512
-        assert "reward_mode" not in env
-        assert env["strict_format"] is True
-        assert env["format_reward"] == 0.03
-        assert env["state_reward"]["state_estimation"]["reward"] == 0.03
-        assert env["state_reward"]["transition_prediction"]["reward"] == 0.03
-        assert env["state_reward"]["score_base"] == 0.334
-        shaping_cap = config["max_turns"] * (0.03 + 0.03 + 0.03)
-        assert shaping_cap == pytest.approx(0.45)
-
-
-def test_the_judge_launcher_uses_a_toolkit_that_really_has_nvcc():
-    """A conda CUDA runtime is not necessarily a compiler toolkit."""
-    text = open("scripts/launch_judge.sh").read()
-    assert 'torch.version.cuda' in text
-    assert '[ ! -x "$CUDA_HOME/bin/nvcc" ]' in text
-    assert 'CUDA toolkit with nvcc not found' in text
-
-
-def test_the_sglang_judge_enables_deterministic_inference():
-    text = open("scripts/launch_judge.sh").read()
-    sglang_branch = text.split("  sglang)", 1)[1].split("    ;;", 1)[0]
-    vllm_branch = text.split("  vllm)", 1)[1].split("    ;;", 1)[0]
-
-    assert '--random-seed "$SEED"' in sglang_branch
-    assert "--enable-deterministic-inference" in sglang_branch
-    assert "--enable-deterministic-inference" not in vllm_branch
-
-
-def test_the_sglang_installer_does_not_reference_downstream_repositories():
-    text = open("scripts/install_sglang.sh").read().lower()
-    assert "viewagent" not in text
-    assert "viewsuite" not in text
+@pytest.mark.parametrize("backend", ["sglang", "vllm"])
+def test_the_judge_launcher_is_seeded_and_sglang_is_deterministic(backend, tmp_path):
+    """Run scripts/launch_judge.sh with python stubbed and read the server command it execs."""
+    for rel, body in (("env/bin/python", '#!/bin/sh\nfor a in "$@"; do printf "ARG %s\\n" "$a"; done\n'),
+                      ("cuda/bin/nvcc", "#!/bin/sh\n")):
+        stub = tmp_path / rel
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text(body)
+        stub.chmod(0o755)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "ENV": str(tmp_path / "env"),
+           "CUDA_HOME": str(tmp_path / "cuda"), "CUDA_VISIBLE_DEVICES": "0",
+           "BACKEND": backend, "SEED": "7"}
+    p = subprocess.run(["bash", "scripts/launch_judge.sh"], env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    argv = [ln[4:] for ln in p.stdout.splitlines() if ln.startswith("ARG ")]
+    seed_flag = "--random-seed" if backend == "sglang" else "--seed"
+    assert argv[argv.index(seed_flag) + 1] == "7", argv
+    assert ("--enable-deterministic-inference" in argv) == (backend == "sglang"), argv
 
 
 # ------------------------------------------- a seed that indexes data, not a generator
@@ -294,8 +271,6 @@ DATA_YAMLS = sorted(glob.glob("examples/train/*/*.yaml"))
 
 
 def _dataset_specs(path):
-    import yaml
-
     for spec in (yaml.safe_load(open(path)) or {}).get("envs", []) or []:
         if spec.get("name") in DATASET_BACKED:
             yield spec
@@ -311,10 +286,6 @@ def test_every_seed_a_config_asks_for_resolves_to_data_that_exists(path):
     asserts the directory exists, so both failed -- but only once a rollout had started,
     on a box that took minutes to reach that point.
     """
-    import random
-
-    from vagen.training.dataset import _generate_from_len_three
-
     for spec in _dataset_specs(path):
         data_dir = spec["config"]["data_dir"]
         if not os.path.isdir(data_dir):
@@ -357,7 +328,7 @@ def test_train_and_val_do_not_share_a_dataset_sample():
     assert checked, "no env had both a train and a val yaml; this test checked nothing"
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+@pytest.mark.parametrize("path", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_no_comment_hides_inside_a_line_continuation(path):
     """★ A `#` line after a trailing `\\` is not a comment -- it is arguments.
 

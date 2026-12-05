@@ -102,7 +102,6 @@ def test_the_key_does_not_collide_with_a_tensor_verl_already_has():
     token_level_scores, and DataProto.to_tensordict asserts the two namespaces are
     disjoint -- so naming the vector that killed every run at the critic update, three
     modes in a row, with an assertion that names only the key."""
-    from verl.protocol import DataProto
 
     import inspect
 

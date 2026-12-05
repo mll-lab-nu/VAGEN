@@ -13,9 +13,6 @@ Token id conventions used by these tests:
   - prompt   real tokens live in [800, 999]  -> loss mask must be 0
   - a prompt's FIRST real token is a unique per-turn marker in [900, 949]
   - PAD = 0 (must never appear inside real content)
-
-Run directly:  python -m vagen.tests.test_concat_val_multi_turn
-Or with pytest: pytest vagen/tests/test_concat_val_multi_turn.py
 """
 import numpy as np
 import torch
@@ -290,11 +287,3 @@ def test_empty_input_returns_empty():
 
 
 ALL = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-
-if __name__ == "__main__":
-    passed = 0
-    for fn in ALL:
-        fn()
-        print(f"[ok] {fn.__name__}")
-        passed += 1
-    print(f"\nALL {passed} TESTS PASSED")

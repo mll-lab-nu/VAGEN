@@ -106,11 +106,8 @@ class InferenceClient(ABC):
     #: ``None`` for closed APIs that only return text.
     tokenizer: Any = None
 
-    #: The most context one call may add, opening a conversation and continuing one. See
-    #: ``vagen.harness._common.budget.context_limits``: the two differ because the calls do -- an
-    #: opening call becomes a row's prompt region, a continuation appends to its response
-    #: region. ``None`` disables the check, which is what evaluation against a closed API
-    #: wants, since there is no row to fit.
+    #: The most context one call may add, opening a conversation and continuing one (see
+    #: ``vagen.harness._common.budget.context_limits``). ``None`` disables the check.
     opening_limit: int | None = None
     continuation_limit: int | None = None
 
@@ -124,11 +121,6 @@ class InferenceClient(ABC):
         #: One warning per client, not per turn -- an environment that overruns the
         #: ceiling overruns it on every episode.
         self._warned_truncating_context = False
-
-    @property
-    def returns_token_ids(self) -> bool:
-        """Training needs the ids. Checked at construction, not mid-episode."""
-        return self.tokenizer is not None
 
     # ------------------------------------------------------------------ backend
     @abstractmethod
@@ -149,10 +141,6 @@ class InferenceClient(ABC):
             {"role": "assistant", "content": response.text},
         ]
         return response
-
-    def size(self, messages: list[Any]) -> int:
-        """How many tokens these messages add, without recording them."""
-        return self.measure(messages)
 
     def _route(self, messages: list[Any]) -> tuple[str | None, list[Any]]:
         best_id: str | None = None
@@ -338,7 +326,7 @@ class InferenceClient(ABC):
                 "expanded, as the model sees them. Set max_env_response_per_turn to what "
                 "the environment actually returns, shrink the observation (fewer or "
                 "smaller frames, shorter text), or raise the budget it has to fit inside "
-                "-- see vagen/harness/budget.py. Warned once per client.",
+                "-- see vagen/harness/_common/budget.py. Warned once per client.",
                 size, limit, final,
             )
         return trimmed
@@ -403,7 +391,7 @@ class InferenceClient(ABC):
     def _check_context(self, context: list[int], *, opening: bool) -> None:
         """Raise if ``context`` is over the ceiling. For the cases a cut cannot repair.
 
-        Two callers. An **opening** (see ``_fit_context``), and the **post-adoption**
+        Two callers. An **opening** (see ``_fit_messages``), and the **post-adoption**
         re-check, which runs after the engine has already produced tokens against this
         prompt -- cutting there would train on a sequence that was never sampled from,
         the exact divergence ``adopt_prompt`` exists to prevent.
@@ -419,12 +407,8 @@ class InferenceClient(ABC):
             f"for. Image placeholders are counted expanded, as the model sees them. "
             f"Set max_env_response_per_turn to what the environment actually returns, shrink "
             f"the observation (fewer or smaller frames, shorter text), or raise the "
-            f"budget it has to fit inside -- see vagen/harness/budget.py for which one."
+            f"budget it has to fit inside -- see vagen/harness/_common/budget.py for which one."
         )
-
-    def reward(self, conversation_id: str, value: float | list[float]) -> None:
-        """Credit the turn that just happened in this conversation."""
-        self._conversations[conversation_id].add_reward(value)
 
     def reward_call(self, call_id: int, value: float | list[float]) -> None:
         """Credit the sampled call that the environment acted on."""
@@ -442,19 +426,6 @@ class InferenceClient(ABC):
         batch as an empty sequence.
         """
         return [c.row() for c in self._conversations.values() if c.is_trainable()]
-
-    def usage(self, conversation_id: str) -> int:
-        """How large this conversation has grown, in whatever unit the backend counts.
-
-        Tokens here; a closed API would report the prompt size from its own ``usage``,
-        counted by its own tokenizer, so a budget will trigger at slightly different
-        points than in training. Log where it actually fires.
-        """
-        return len(self._conversations[conversation_id].token_ids)
-
-    def response_len(self, conversation_id: str) -> int:
-        """How much of ``max_response_length`` this conversation has spent."""
-        return self._conversations[conversation_id].response_len
 
     def measure(self, messages: list) -> int:
         """Tokens these messages would add, without adding them.

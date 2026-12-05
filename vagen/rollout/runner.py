@@ -20,10 +20,6 @@ class EpisodeResult:
     turns: int = 0
     info: dict[str, Any] = field(default_factory=dict)
 
-    @property
-    def total_reward(self) -> float:
-        return sum(self.rewards)
-
 
 async def run_episode(env, harness, client, *, seed=None, max_turns: int | None = None, **_kwargs):
     result = EpisodeResult()

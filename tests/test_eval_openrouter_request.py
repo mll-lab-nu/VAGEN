@@ -77,7 +77,7 @@ def test_an_upstream_error_without_choices_is_retried_by_its_status(code, retrie
     with pytest.raises(ProviderError) as info:
         _run(adapter)
     assert info.value.raw_response["error"]["message"] == "provider returned error"
-    assert _is_retryable(info.value, ()) is retried
+    assert _is_retryable(info.value) is retried
 
 
 @pytest.mark.parametrize("code, retried", _CODES)
@@ -88,4 +88,4 @@ def test_a_choice_that_ended_in_error_is_not_a_reply(code, retried):
                            "choices": [choice]})
     with pytest.raises(ProviderError) as info:
         _run(adapter)
-    assert _is_retryable(info.value, ()) is retried
+    assert _is_retryable(info.value) is retried

@@ -1,11 +1,6 @@
-"""The shared environment contract.
+"""The framework-facing environment contract (what a harness's ``run_episode`` needs).
 
-Until now this existed only at the runner's call site and in prose, which meant an
-environment could satisfy it by accident and fail in the one case nobody wrote down.
-
-An environment scores actions and decides when an episode is over. The framework-facing
-adapter receives a response object; legacy gym implementations may continue to consume
-its text plus optional token metadata behind that adapter.
+Gym implementations reach it through :class:`~vagen.envs.GymEnvAdapter`.
 """
 
 from __future__ import annotations

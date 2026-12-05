@@ -1,13 +1,17 @@
-"""Shared helpers for turning environment observations into chat messages.
-
-Extracted from the pair of gym loops that used to hold a copy each; the loop that
-replaced them keeps only the glue verl needs.
-"""
+"""Shared helpers for building environment observations and turning them into chat messages."""
 
 import re
 from typing import Any, Dict, List
 
+import numpy as np
 from PIL import Image
+
+
+def numpy_to_pil(numpy_array: np.ndarray) -> Image.Image:
+    """Convert numpy (H, W, 3) to PIL.Image in RGB."""
+    if numpy_array.shape[-1] == 3:
+        return Image.fromarray(numpy_array.astype(np.uint8), mode="RGB")
+    raise ValueError(f"Unsupported channels: {numpy_array.shape[-1]}. Expected 3 (RGB).")
 
 
 def _normalize_images(imgs: List[Image.Image]) -> List[Image.Image]:

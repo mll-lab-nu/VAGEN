@@ -7,7 +7,6 @@ entry points.
 
 from vagen.envs._common import (
     BaseEnv,
-    GymBaseEnv,
     GymEnvAdapter,
     GymImageEnv,
     HasStateReward,
@@ -21,11 +20,10 @@ from vagen.envs._common import (
     state_reward_spec_of,
     supports_state_reward,
 )
-from vagen.envs.registry import get_env_cls, list_envs, register_env
+from vagen.envs.registry import get_env_cls, list_envs
 
 __all__ = [
     "BaseEnv",
-    "GymBaseEnv",
     "GymEnvAdapter",
     "GymImageEnv",
     "HasStateReward",
@@ -37,7 +35,6 @@ __all__ = [
     "build_env",
     "get_env_cls",
     "list_envs",
-    "register_env",
     "state_reward_names",
     "state_reward_spec_of",
     "supports_state_reward",

@@ -12,7 +12,7 @@ class Client:
         self.calls = []
         self.n = 0
 
-    def size(self, messages):
+    def measure(self, messages):
         return 5
 
     async def create(self, messages, **kwargs):

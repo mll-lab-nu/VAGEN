@@ -3,7 +3,6 @@ Simple image handler for spatial environments
 """
 import os
 import json
-import re
 import numpy as np
 from typing import Dict, Union
 from PIL import Image

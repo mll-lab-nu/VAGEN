@@ -1,26 +1,17 @@
 """Shared base for VAGEN's VERL gym agent loops.
 
-verl 0.8 constructs an agent loop per rollout via hydra and dropped the ``init_class``
-classmethod that used to carry one-off setup. Anything expensive therefore has to be
-cached explicitly rather than parked on the class, which is what this module provides:
-``__init__`` only reads config, and the two costs worth avoiding per rollout -- importing
-an environment module and rendering a chat template -- go through module-level caches.
-
-The caches hold a reference to the key object so its ``id`` cannot be reused by a later
-allocation after a garbage collection.
+verl constructs an agent loop per rollout via hydra, so ``__init__`` only reads config and
+the environment-class import is cached at module level instead.
 """
 
 from __future__ import annotations
 
 import importlib
-from typing import Any
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase
 
 # env name -> class, shared by every agent loop instance in this worker process.
 _ENV_CLASS_CACHE: dict[str, type] = {}
-
-# (id(processing_class), chat-template kwargs) -> (processing_class, prefix token ids)
 
 
 class VagenGymAgentLoopBase(AgentLoopBase):

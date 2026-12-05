@@ -74,7 +74,7 @@ async def test_scoring_seam_credits_the_exact_call():
     client = Client()
     result = await run_episode(Env(reward=1.0, terminate_at=3), ConcatHarness(), client)
     row = client.rows()[0]
-    assert result.total_reward == 3.0
+    assert sum(result.rewards) == 3.0
     assert sum(row.scores) == 3.0
     assert [i for i, score in enumerate(row.scores) if score] == [
         i for i, mask in enumerate(row.response_mask) if mask
@@ -100,7 +100,7 @@ async def test_vector_reward_is_reported_as_scalar_and_kept_per_token():
 
     client = Client()
     result = await run_episode(VectorEnv(terminate_at=2), ConcatHarness(), client)
-    assert result.total_reward == pytest.approx(0.5)
+    assert sum(result.rewards) == pytest.approx(0.5)
     assert client.rows()[0].scores.count(0.25) == 2
 
 

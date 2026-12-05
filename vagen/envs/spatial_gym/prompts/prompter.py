@@ -1,5 +1,4 @@
 import numpy as np
-from typing import Optional
 from ..core.room import Room
 from ..core.object import Agent
 from ..actions.actions import ActionSequence

@@ -3,7 +3,7 @@ import math
 import numpy as np
 import matplotlib.pyplot as plt
 
-from ..core.relationship import PairwiseRelationship, PairwiseRelationshipDiscrete, ProximityRelationship, EgoFrontBins, StandardDistanceBins, CardinalBinsEgo, CardinalBinsAllo
+from ..core.relationship import PairwiseRelationship, PairwiseRelationshipDiscrete, ProximityRelationship, EgoFrontBins
 
 def relationship_applies(obj1, obj2, relationship, anchor_ori: tuple = (0, 1)) -> bool:
     """Check if relationship applies to obj1 and obj2 from anchor's perspective."""
@@ -220,8 +220,6 @@ def generate_points_for_relationship(
 #     ax.set_rlim(0, 1.10)
 #     return fig, ax
 
-import numpy as np
-import matplotlib.pyplot as plt
 
 def rose_glyph_compass_style(
     pairs,                      # [(sector_id, ring_id)]

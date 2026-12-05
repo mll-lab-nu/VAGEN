@@ -1,3 +1,12 @@
+from vagen.envs.sokoban.utils.prompt_examples import (
+    BALANCED_EXAMPLES,
+    CURRENT_EXAMPLES,
+    PROMPT_EXAMPLES_CHOICES,
+    STRUCTURED_FORMATS,
+    render_examples,
+)
+
+
 def system_prompt():
     """Return the system prompt for Sokoban solver"""
     return """You are a Sokoban solver.
@@ -28,29 +37,23 @@ def format_prompt(max_actions_per_step, action_sep, add_example=True, prompt_for
                   examples="current"):
     """Generate format prompt based on the specified format.
 
-    ``examples="balanced"`` swaps in the examples of utils/prompt_examples.py (wm/wm_think only).
+    ``examples="balanced"`` swaps in the balanced WM examples (wm/wm_think only).
     """
-    if examples == "balanced" and add_example:
-        from vagen.envs.sokoban.utils.prompt_examples import (
-            BALANCED_EXAMPLES, STRUCTURED_FORMATS, render_examples)
-        if prompt_format not in STRUCTURED_FORMATS:
-            raise ValueError(f"prompt_examples={examples!r} needs prompt_format wm/wm_think, got {prompt_format!r}")
-        block = render_examples(BALANCED_EXAMPLES, think_style=prompt_format != "wm")
-        if prompt_format == "wm":
-            return wm_format_prompt(max_actions_per_step, action_sep, False) + "\n" + block
-        return wm_think_format_prompt(max_actions_per_step, action_sep, False) + "\n" + block
-    elif examples not in ("current", "balanced"):
+    if examples not in PROMPT_EXAMPLES_CHOICES:
         raise ValueError(f"Unknown prompt examples: {examples}")
+    if examples == "balanced" and add_example and prompt_format not in STRUCTURED_FORMATS:
+        raise ValueError(f"prompt_examples={examples!r} needs prompt_format wm/wm_think, got {prompt_format!r}")
     if prompt_format == "free_think":
         return free_think_format_prompt(max_actions_per_step, action_sep, add_example)
-    elif prompt_format == "wm":
-        return wm_format_prompt(max_actions_per_step, action_sep, add_example)
-    elif prompt_format in {"free_wm", "wm_think"}:
-        return wm_think_format_prompt(max_actions_per_step, action_sep, add_example)
-    elif prompt_format == "answer":
+    if prompt_format in STRUCTURED_FORMATS:
+        return wm_format_prompt(
+            max_actions_per_step, action_sep, add_example,
+            think=prompt_format != "wm",
+            examples=BALANCED_EXAMPLES if examples == "balanced" else CURRENT_EXAMPLES,
+        )
+    if prompt_format == "answer":
         return answer_format_prompt(max_actions_per_step, action_sep, add_example)
-    else:
-        raise ValueError(f"Unknown prompt format: {prompt_format}")
+    raise ValueError(f"Unknown prompt format: {prompt_format}")
 
 def free_think_format_prompt(max_actions_per_step, action_sep, add_example=True):
     """Generate format prompt for free_think format.
@@ -77,7 +80,7 @@ Rules:
 - Do not put anything other than actions inside `<answer>`."""
 
     if add_example:
-        examples = f"""
+        examples = """
 Example 1:
 <think>The box is one step below me, and the target is two steps below me. I should go down to reach the box and then push it down to the target.</think>
 <answer>Down</answer>
@@ -96,10 +99,17 @@ Example 3:
 
 
 
-def wm_format_prompt(max_actions_per_step, action_sep, add_example=True):
-    """Generate the repository-wide structured world-model format."""
+def wm_format_prompt(max_actions_per_step, action_sep, add_example=True, think=False,
+                     examples=CURRENT_EXAMPLES):
+    """The repository-wide structured world-model format; ``think`` allows a native thinking block first."""
+    lead = (
+        "If the chat template opens a native `<think>` block, finish it first with `</think>`.\n"
+        "After that, your response must use exactly this order:"
+        if think
+        else "Your response must be in the format of:"
+    )
     base_prompt = f"""You can take up to {max_actions_per_step} action(s) at a time, separated by {action_sep}.
-Your response must be in the format of:
+{lead}
 <perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>.
 
 Rules for <perception> and <prediction>:
@@ -118,29 +128,8 @@ Rules for <answer>:
 - Valid actions are: Up, Down, Left, Right.
 - Separate multiple actions with `{action_sep}`.
 """
-
     if add_example:
-        examples = f"""
-Example 1:
-<perception>The box is below and right of the player, and the target is below and right of the player</perception>
-<reasoning>I should move right to align my column with the box and the target</reasoning>
-<prediction>The box will be below and same column of the player, and the target will be below and same column of the player</prediction>
-<answer>Right</answer>
-
-Example 2:
-<perception>The box is above and left of the player, and the target is above and same column of the player</perception>
-<reasoning>I should move up to align my row with the box and reach the target's row position</reasoning>
-<prediction>The box will be same row and left of the player, and the target will be same row and same column of the player</prediction>
-<answer>Up</answer>
-
-Example 3:
-<perception>The box is same row and right of the player, and the target is same row and left of the player</perception>
-<reasoning>I should move right to push the box right while keeping the target on my left</reasoning>
-<prediction>The box will be same row and right of the player, and the target will be same row and left of the player</prediction>
-<answer>Right</answer>
-"""
-        return base_prompt + "\n" + examples
-
+        return base_prompt + "\n" + render_examples(examples, think_style=think)
     return base_prompt
 
 
@@ -173,53 +162,4 @@ Rules for <answer>:
 Example:
 <answer>Right{action_sep}Up</answer>"""
         return base_prompt + example
-    return base_prompt
-
-
-def wm_think_format_prompt(max_actions_per_step, action_sep, add_example=True):
-    """Structured WM after an optional model-native thinking block."""
-    base_prompt = f"""You can take up to {max_actions_per_step} action(s) at a time, separated by {action_sep}.
-If the chat template opens a native `<think>` block, finish it first with `</think>`.
-After that, your response must use exactly this order:
-<perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>.
-
-Rules for <perception> and <prediction>:
-- You must strictly describe the relative position of the `target` and any visible `box` objects **relative to the player**.
-- For each object, you MUST include:
-  - exactly ONE vertical relationship: `above`, `below`, or `same row`
-  - exactly ONE horizontal relationship: `left`, `right`, or `same column`
-- Use ONLY the terms: `above`, `below`, `same row`, `left`, `right`, `same column`.
-- Always use the phrasing pattern:
-  "X is <vertical> and <horizontal> of the player".
-- Do NOT use the word `same` alone.
-- Do not include any extra information.
-
-Rules for <answer>:
-- Output 1 to {max_actions_per_step} action(s).
-- Valid actions are: Up, Down, Left, Right.
-- Separate multiple actions with `{action_sep}`.
-"""
-
-    if add_example:
-        examples = f"""
-Example 1:
-<perception>The box is below and right of the player, and the target is below and right of the player</perception>
-<reasoning>I should move right to align my column with the box and the target.</reasoning>
-<prediction>The box will be below and same column of the player, and the target will be below and same column of the player</prediction>
-<answer>Right</answer>
-
-Example 2:
-<perception>The box is above and left of the player, and the target is above and same column of the player</perception>
-<reasoning>I should move up to align my row with the box and reach the target's row position.</reasoning>
-<prediction>The box will be same row and left of the player, and the target will be same row and same column of the player</prediction>
-<answer>Up</answer>
-
-Example 3:
-<perception>The box is same row and right of the player, and the target is same row and left of the player</perception>
-<reasoning>I should move right to push the box right while keeping the target on my left.</reasoning>
-<prediction>The box will be same row and right of the player, and the target will be same row and left of the player</prediction>
-<answer>Right</answer>
-"""
-        return base_prompt + "\n" + examples
-
     return base_prompt

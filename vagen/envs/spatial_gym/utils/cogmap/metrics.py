@@ -1,5 +1,4 @@
 import numpy as np
-from typing import Dict
 
 from ...core.room import BaseRoom, Object, Gate
 from ...core.relationship import (

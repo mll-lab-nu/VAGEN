@@ -75,15 +75,12 @@ and the containers would silently stop being passed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 import torch
 
 from vagen.algorithms._common import params
-from vagen.algorithms._common.registry import (
-    register_sentinel_adv_est,
-    register_trajectory_adv_est,
-)
+from vagen.algorithms._common.registry import register_trajectory_adv_est
 from vagen.algorithms._common.trajectory import TrajectoryView
 
 
@@ -249,11 +246,6 @@ class AdvantageInputs:
         return self.column("ends_with_summary")
 
     @property
-    def last_turn(self):
-        """Whether this row is the episode's final conversation."""
-        return self.column("last_turn")
-
-    @property
     def uid(self):
         """verl's own grouping key, one uuid per prompt before the rollout repeat. Its
         built-in GRPO normalises over this; under a splitting harness every row of an
@@ -348,8 +340,6 @@ def advantage_estimator(
         publishes_turn_id: whether the estimator emits the ``turn_id`` column, which the
             turn-level policy losses read. True for every estimator that goes through
             ``_Packed.emit``; set False for one returning a bare ``AdvantageOutputs``.
-            Keyed off ``spans_rows`` instead, the turn-loss guard accepted an estimator
-            that has no turn_id and then raised inside the first backward pass.
         undiscounted: set when the estimator mixes a per-token recursion with a per-turn
             one, which is only defined at ``gamma == 1`` -- see
             ``registry.requires_undiscounted`` for why, and for the measured error at
@@ -369,20 +359,16 @@ def advantage_estimator(
         # follows it, and verl decides whether to pass `batch`/`non_tensor_batch` by
         # looking at exactly that signature -- so the estimator would be handed neither.
         adapter.__name__ = getattr(fn, "__name__", name)
-        # Without this the qualname still says `<locals>.adapter`, which plain pickle
-        # refuses. Nothing pickles it today (the registry is rebuilt by import in each
-        # process), but the cost of not lying about it is one line.
-        adapter.__qualname__ = adapter.__name__
+        adapter.__qualname__ = adapter.__name__  # not `<locals>.adapter`, so it pickles
         adapter.__doc__ = fn.__doc__
         adapter.__module__ = getattr(fn, "__module__", __name__)
-        adapter.vagen_estimator_fn = fn
 
-        register = register_sentinel_adv_est if sentinel_returns else register_trajectory_adv_est
-        register(
+        register_trajectory_adv_est(
             name,
             needs_critic=needs_critic,
             undiscounted=undiscounted,
             publishes_turn_id=publishes_turn_id,
+            sentinel_returns=sentinel_returns,
         )(adapter)
         return fn
 

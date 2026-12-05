@@ -13,18 +13,20 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from vagen.envs._common.response_format import (
-    action_count_within_limit,
+    parse_actions,
     parse_answer_sections,
     parse_free_think_sections,
     parse_wm_sections,
-    split_actions,
 )
 
-PROMPT_FORMATS = frozenset({"wm", "free_think", "no_think", "eval_mode"})
+_PARSERS = {
+    "free_think": parse_free_think_sections,
+    "wm": parse_wm_sections,
+    "no_think": parse_answer_sections,
+    "eval_mode": lambda r: parse_answer_sections(r, lenient=True),
+}
+PROMPT_FORMATS = frozenset(_PARSERS)
 
-# ---------------------------------------------------------------------------
-# Parse patterns
-# ---------------------------------------------------------------------------
 
 def parse_response(
     response: str,
@@ -32,35 +34,8 @@ def parse_response(
     action_sep: str = "|",
     max_actions: int = 5,
 ) -> Dict[str, Any]:
-    """Parse an LLM response and extract actions.
-
-    Returns dict with keys:
-        llm_raw_response, actions, format_correct,
-        and optional think/observation/prediction text.
-    """
-    result: Dict[str, Any] = {"llm_raw_response": response, "actions": [], "format_correct": False}
-
-    if prompt_format == "free_think":
-        sections = parse_free_think_sections(response)
-    elif prompt_format == "wm":
-        sections = parse_wm_sections(response)
-    elif prompt_format == "no_think":
-        sections = parse_answer_sections(response)
-    elif prompt_format == "eval_mode":
-        sections = parse_answer_sections(response, lenient=True)
-    else:
-        raise ValueError(f"Unknown prompt_format: {prompt_format}")
-
-    result.update(
-        perception_content=sections.perception,
-        reasoning_content=sections.reasoning,
-        prediction_content=sections.prediction,
-        action_content=sections.answer,
-        format_correct=sections.format_correct
-        and action_count_within_limit(sections.answer, action_sep, max_actions),
-        actions=split_actions(sections.answer, action_sep, max_actions),
-    )
-    return result
+    """Parse an LLM response into actions, ``format_correct`` and section texts."""
+    return parse_actions(response, _PARSERS, prompt_format, action_sep, max_actions)
 
 
 def compute_reward(

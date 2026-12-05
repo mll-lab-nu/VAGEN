@@ -13,13 +13,13 @@ class Client:
         self.calls = []
         self.n = 0
 
-    def size(self, messages):
+    def measure(self, messages):
         return sum(len(str(message.get("content", ""))) for message in messages)
 
     async def create(self, messages, **kwargs):
         self.calls.append((list(messages), kwargs))
         self.n += 1
-        total = sum(self.size([message]) for message in messages) + self.n
+        total = sum(self.measure([message]) for message in messages) + self.n
         return types.SimpleNamespace(
             text=f"reply-{self.n}",
             is_empty=False,

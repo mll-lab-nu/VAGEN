@@ -1,10 +1,7 @@
-"""The gym environment, in the shape ``core/runner.py`` expects.
+"""The gym environment, in the shape the harness's ``run_episode`` expects.
 
-Lives here rather than in ``agent_loop/`` because both callers need it and only one of
-them may import verl: training goes through ``agent_loop/gym_loop.py``, evaluation through
-``evaluate/``, and the eval path is deliberately importable without the training stack.
-It was duplicated once already -- ``evaluate/vision_workflow.py`` grew its own turn loop
-and its own observation handling, and the two drifted for five months.
+Shared by training (``vagen/training/agent_loop/gym_loop.py``) and evaluation
+(``vagen/evaluation/``); it lives here because the eval path must not import verl.
 """
 
 from __future__ import annotations
@@ -22,12 +19,17 @@ from vagen.envs._common.observations import (
 logger = logging.getLogger(__name__)
 
 
-def _accepts_response(step) -> bool:
-    """Whether an env's ``step`` wants the response tokens and the tokenizer."""
+def _accepts_response(step, *, via_kwargs: bool = False) -> bool:
+    """Whether ``step`` takes ``response_token_ids`` (or, if ``via_kwargs``, ``**kwargs``)."""
     try:
-        return "response_token_ids" in inspect.signature(step).parameters
+        params = inspect.signature(step).parameters.values()
     except (TypeError, ValueError):
         return False
+    return any(
+        p.name == "response_token_ids"
+        or (via_kwargs and p.kind is inspect.Parameter.VAR_KEYWORD)
+        for p in params
+    )
 
 
 class GymEnvAdapter:
@@ -41,24 +43,9 @@ class GymEnvAdapter:
     def __init__(self, env, env_name: str, kwargs: dict, score_names=()):
         self.env, self.env_name, self.kwargs = env, env_name, kwargs
         self.success = False
-        # ★ Only the description scores that are actually switched on. Anything in here
-        # is published as a `<name>_reward` extra field, and verl turns every extra field
-        # into a val_aux curve -- so declaring them unconditionally draws flat zero lines
-        # that read as "the reward is on and the agent scores nothing" rather than "the
-        # reward is off". Format correctness has its own rate below; state reward has no
-        # second format-reward line item.
-        #
-        # Empty when nothing is enabled, which is the point: a metric that does not exist
-        # is the honest representation of a term that is not being computed.
+        # Only enabled scores: each becomes a metric, and a disabled one would plot as zero.
         self.state_scores: dict[str, float] = {name: 0.0 for name in score_names}
-        # ★ How often the environment judged the turn well-formed. Nothing else reports
-        # this: `format_reward` (the state-reward one) is a constant zero by config, the
-        # environment's format reward is not published at all, and `turn_metrics` never
-        # reaches the logger. So the one question the world-modeling prompt exists to ask
-        # -- is the model writing the sections? -- had no curve, and a policy that
-        # collapsed to a bare `<answer>` was invisible until someone read a rollout by
-        # eye. Counted only for environments that report `format_correct`, so a metric
-        # appearing at all means it is being measured.
+        # Well-formed-turn rate; only reported by envs whose info has `format_correct`.
         self.turns_seen = 0
         self.turns_well_formed = 0
         self.reports_format = False
@@ -84,11 +71,7 @@ class GymEnvAdapter:
             )
         action = response.text
         try:
-            # The response and tokenizer go through when the wrapped env asks for them.
-            # A plain gym env does not, and a reward wrapper that scores spans of the
-            # response cannot do its job without them -- dropping them here does not
-            # fail, it silently pays a scalar at the last token instead of placing the
-            # score on the tokens that earned it.
+            # Span-placed rewards need the emitted tokens; plain gym envs don't take them.
             kwargs = {}
             if _accepts_response(self.env.step):
                 kwargs = {
@@ -109,10 +92,7 @@ class GymEnvAdapter:
             self.reports_format = True
             self.turns_seen += 1
             self.turns_well_formed += bool(info["format_correct"])
-        # An environment that stopped because it ran out of turns says so through
-        # `info["truncated"]` (see vagen/envs/turn_limit.py). Truncated and terminated are
-        # not interchangeable: the first should bootstrap from V, the second must not.
-        # Collapsing them was how "ran out of time" became "worth zero from here on".
+        # Turn-limit endings arrive as info["truncated"] (see TurnLimit): bootstrap, don't terminate.
         truncated = bool((info or {}).get("truncated", False))
         return self._message(obs), reward, bool(done) and not truncated, truncated, info
 
@@ -138,11 +118,7 @@ class GymEnvAdapter:
 
     def _message(self, obs: dict, role: str = "user") -> dict:
         mm = obs.get("multi_modal_input", {}) or {}
-        # Only images are carried. A video would count as a picture -- image_token_ids
-        # returns the video pad id too -- while nothing lifts it into multi_modal_data,
-        # so the placeholder runs and the frames stop being 1:1 and the row dies deep in
-        # get_rope_index with `'NoneType' object is not subscriptable`, naming nothing.
-        # Refuse where the environment can be pointed at instead.
+        # Only images reach multi_modal_data; fail here rather than deep in get_rope_index.
         unsupported = [k for k in mm if k not in ("<image>",) and mm.get(k)]
         if unsupported:
             raise NotImplementedError(

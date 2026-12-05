@@ -100,7 +100,6 @@ def test_critic_metrics_ignore_the_unsupervised_sentinel():
 
 # ------------------------------------------------ colliding trajectory keys
 def _view(masks, group, traj, turn=None):
-    import numpy as np
 
     from vagen.algorithms._common.trajectory import TrajectoryView
 
@@ -133,7 +132,6 @@ def test_distinct_turns_are_untouched():
 
 
 def _turns_batch(episode_ids, turns):
-    import numpy as np
     from verl import DataProto
 
     return DataProto.from_dict(
@@ -168,7 +166,6 @@ def test_episode_turns_does_not_weight_an_episode_by_how_many_rows_it_split_into
 
 def test_episode_turns_says_so_when_the_agent_loop_never_recorded_it():
     """Silently reporting zero turns reads as a broken run rather than a missing column."""
-    import numpy as np
     from verl import DataProto
 
     from vagen.training.metrics import episode_turns

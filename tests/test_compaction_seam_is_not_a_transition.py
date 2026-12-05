@@ -14,7 +14,7 @@ anybody chose.
 No estimator in the tree consults the seam today. What is tested here is that the flag is
 *computed correctly and reaches the estimator inputs* -- the harness
 knows which conversation it summarised, that reaches ``AdvantageInputs.ends_with_summary``,
-and ``TrajectoryView.seam`` turns it into a per-position mask. That is the contract a custom
+and ``_Packed.seam`` turns it into a per-position mask. That is the contract a custom
 estimator picks up, and it is the half that cannot be re-derived downstream.
 
 The seam also joins two critic evaluations of the same world state rendered as two
@@ -29,7 +29,7 @@ import pytest
 import torch
 
 import vagen.algorithms  # noqa: F401  -- registers the estimators
-from vagen.algorithms._common.packing import _is_turn_boundary, _pack
+from vagen.algorithms._common.packing import _pack
 
 
 class _View:
@@ -199,7 +199,6 @@ def test_the_property_reads_the_column_the_agent_loop_writes():
     on the READER side (`inputs.py`) left the whole suite green while no estimator could see
     a seam again. So assert on the value that comes back.
     """
-    import numpy as np
 
     from vagen.algorithms._common.inputs import AdvantageInputs
 

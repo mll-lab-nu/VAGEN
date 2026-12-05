@@ -14,7 +14,6 @@ import hashlib
 import io
 import os
 import re
-import subprocess
 import sys
 from multiprocessing import Pool
 from types import SimpleNamespace
@@ -200,8 +199,16 @@ def test_every_example_script_validates_on_test_and_dev_and_never_selects_on_tes
     val = [os.path.basename(p) for p in data_yamls(script, "data.val_files")]
     if script.split("/")[-2] in NO_DEV_ENVS:
         assert len(val) == 1 and val[0].startswith("test_"), val
+        # Nothing to select on: a best_actor_data_source would match no validation key and
+        # keep no best actor while looking configured, so the script turns selection off.
+        assert not source, f"{script}: best_actor_data_source={source!r} with no dev split"
+        assert cfg["trainer.save_best_actor"] == "False", script
     else:
         assert len(val) == 2 and val[0].startswith("test_") and val[1] == val[0].replace("test_", "dev_", 1), val
+        dev_sources = {s["data_source"] for p in data_yamls(script, "data.val_files")[1:]
+                       for s in yaml.safe_load(open(p))["envs"]}
+        assert source == "dev" or source in dev_sources, (
+            f"{script}: best_actor_data_source={source!r} matches none of {sorted(dev_sources)}")
 
 
 def _pairs_by_env():

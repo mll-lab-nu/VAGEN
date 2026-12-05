@@ -12,6 +12,10 @@ only when leaving it out means something -- not merely when a value has to be pi
 
 from __future__ import annotations
 
+#: ``returns`` value at positions that carry no value supervision (cf. CrossEntropyLoss's
+#: ignore_index). Turn-level GAE supervises one anchor token per turn.
+IGNORE_RETURN = -100.0
+
 _MISSING = object()
 
 

@@ -1,10 +1,10 @@
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 import re
 import numpy as np
 
 from .base import BaseAction, ActionResult
 from ..core.object import Gate
-from ..core.relationship import PairwiseRelationship, PairwiseRelationshipDiscrete, ProximityRelationship, RelationTriple, OrientationRel, DegreeRel
+from ..core.relationship import PairwiseRelationship, PairwiseRelationshipDiscrete, ProximityRelationship, RelationTriple, OrientationRel
 
 """
 Specific action implementations for spatial exploration.
@@ -413,12 +413,12 @@ class ActionSequence:
             "\n".join(f"- {cls.format_desc}: {_desc(cls)}" for cls in final_actions)
         )
         examples = (
-            f"Valid:   Actions: [Observe()]\n" +
-            f"Valid:   Actions: [Rotate(90), Observe()]\n" +
-            f"Valid:   Actions: [JumpTo(table), Observe()]\n" +
-            f"Valid:   Actions: [Term()]\n" +
-            f"INVALID: Actions: [Rotate(90)]              ← missing final action\n" +
-            f"INVALID: Actions: [JumpTo(table), Term()]   ← Term must be alone\n\n"
+            "Valid:   Actions: [Observe()]\n" +
+            "Valid:   Actions: [Rotate(90), Observe()]\n" +
+            "Valid:   Actions: [JumpTo(table), Observe()]\n" +
+            "Valid:   Actions: [Term()]\n" +
+            "INVALID: Actions: [Rotate(90)]              ← missing final action\n" +
+            "INVALID: Actions: [JumpTo(table), Term()]   ← Term must be alone\n\n"
         )
         
         return ACTION_INSTRUCTION.format(

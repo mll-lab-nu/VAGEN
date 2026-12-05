@@ -21,12 +21,23 @@ import json
 import logging
 import os
 import time
+from dataclasses import asdict, fields
 from typing import Any, Dict, List, Optional, Tuple
 
 from vagen.envs._common.remote.handler import BaseGymHandler, HandlerResult, SessionContext
-from .navigation_env import NavigationEnv
+from .navigation_env import NavigationEnv, NavigationEnvConfig
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _config_key(cfg: NavigationEnvConfig) -> str:
+    """Cache identity: a cached env is only reused for the same config (any GPU)."""
+    return json.dumps({k: v for k, v in asdict(cfg).items() if k != "gpu_device"}, sort_keys=True)
+
+
+def _request_key(env_config: Dict[str, Any]) -> str:
+    valid = {f.name for f in fields(NavigationEnvConfig)}
+    return _config_key(NavigationEnvConfig(**{k: v for k, v in env_config.items() if k in valid}))
 
 
 class NavigationHandler(BaseGymHandler):
@@ -103,28 +114,26 @@ class NavigationHandler(BaseGymHandler):
     # GPU assignment
     # ------------------------------------------------------------------
 
-    def _pick_device(self, preferred_scene: Optional[str] = None) -> int:
-        """Pick GPU: prefer one with a matching cached scene, else fewest active."""
+    def _pick_device(self, key: str, preferred_scene: Optional[str] = None) -> int:
+        """Pick GPU: prefer one with a matching cached config+scene, else fewest active."""
         if preferred_scene:
             for device, pool in self._cache.items():
-                if any(scene == preferred_scene for scene, _ in pool):
+                if any(scene == preferred_scene and _config_key(env.cfg) == key for scene, env in pool):
                     return device
         return min(self._active, key=self._active.get)
 
-    def _pop_cached(self, device: int, preferred_scene: Optional[str] = None) -> Optional[NavigationEnv]:
-        """Pop cached env from device, preferring same scene."""
+    def _pop_cached(self, device: int, key: str, preferred_scene: Optional[str] = None) -> Optional[NavigationEnv]:
+        """Pop a cached env with the same config from device, preferring same scene."""
         pool = self._cache[device]
-        if not pool:
+        matches = [i for i, (_, env) in enumerate(pool) if _config_key(env.cfg) == key]
+        if not matches:
             return None
-        if preferred_scene:
-            for i, (scene, env) in enumerate(pool):
-                if scene == preferred_scene:
-                    pool.pop(i)
-                    LOGGER.info(f"[NavHandler] Cache hit: scene={preferred_scene} GPU {device}")
-                    return env
-        _, env = pool.pop()
+        for i in matches:
+            if preferred_scene and pool[i][0] == preferred_scene:
+                LOGGER.info(f"[NavHandler] Cache hit: scene={preferred_scene} GPU {device}")
+                return pool.pop(i)[1]
         LOGGER.info(f"[NavHandler] Cache reuse (diff scene) GPU {device}")
-        return env
+        return pool.pop(matches[-1])[1]
 
     def _pop_any_cached(self) -> Optional[Tuple[int, NavigationEnv]]:
         """Pop any cached env from any device (to free a slot for new creation)."""
@@ -154,7 +163,7 @@ class NavigationHandler(BaseGymHandler):
             preferred_scene = self._get_scene_for_seed(env_config.get("eval_set", "base"), seed)
 
         # Try cache on target device (env already alive, no new slot needed)
-        env = self._pop_cached(device, preferred_scene)
+        env = self._pop_cached(device, _request_key(env_config), preferred_scene)
         if env is not None:
             LOGGER.info(f"[NavHandler] Reuse cached -> active ({self._stats_str()})")
             return env
@@ -200,7 +209,7 @@ class NavigationHandler(BaseGymHandler):
         preferred_scene = None
         if seed is not None:
             preferred_scene = self._get_scene_for_seed(env_config.get("eval_set", "base"), seed)
-        device = self._pick_device(preferred_scene)
+        device = self._pick_device(_request_key(env_config), preferred_scene)
         self._active[device] += 1
 
         try:

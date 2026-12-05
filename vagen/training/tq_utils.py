@@ -26,7 +26,6 @@ TRAJECTORY_EXTRA_FIELDS = (
     "episode_turns",
     "response_spans",
     "ends_with_summary",
-    "last_turn",
     "image_data",
     "rollout_metadata",
     "reward_extra_info",
@@ -119,7 +118,7 @@ def token_level_reward_tensor(output: Any) -> torch.Tensor | None:
     return tensor
 
 
-def _object_array(values: Iterable[Any]) -> np.ndarray:
+def object_array(values: Iterable[Any]) -> np.ndarray:
     values = list(values)
     result = np.empty(len(values), dtype=object)
     result[:] = values
@@ -166,7 +165,6 @@ def trajectory_columns(
                 episode_turns=0,
                 response_spans=[],
                 ends_with_summary=False,
-                last_turn=True,
                 image_data=[],
                 rollout_metadata={},
                 reward_extra_info={},
@@ -176,9 +174,9 @@ def trajectory_columns(
             row.setdefault("traj_idx", session_id)
         rows.append(row)
 
-    columns: dict[str, np.ndarray] = {"uid": _object_array(uid_values)}
+    columns: dict[str, np.ndarray] = {"uid": object_array(uid_values)}
     for name in TRAJECTORY_EXTRA_FIELDS:
         values = [row.get(name) for row in rows]
         if any(value is not None for value in values):
-            columns[name] = _object_array(values)
+            columns[name] = object_array(values)
     return columns

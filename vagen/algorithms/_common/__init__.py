@@ -14,7 +14,6 @@ from vagen.algorithms._common.registry import (
     needs_critic,
     needs_value_mask,
     publishes_turn_id,
-    register_sentinel_adv_est,
     register_trajectory_adv_est,
     requires_undiscounted,
     spans_rows,
@@ -24,7 +23,6 @@ from vagen.algorithms._common.spec import (
     AlgorithmSpec,
     register_algorithm,
     registered_algorithms,
-    resolve_algorithm,
 )
 
 __all__ = [
@@ -42,10 +40,8 @@ __all__ = [
     "needs_value_mask",
     "publishes_turn_id",
     "register_algorithm",
-    "register_sentinel_adv_est",
     "register_trajectory_adv_est",
     "requires_undiscounted",
     "registered_algorithms",
-    "resolve_algorithm",
     "spans_rows",
 ]

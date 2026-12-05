@@ -1,17 +1,15 @@
-# -*- coding: utf-8 -*-
-# Training dataset construction; code comments are kept in English.
+"""Training dataset: expand env specs from a yaml into seeded environment instances."""
 
 import hashlib
 import os
 import random
-from typing import List, Optional, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence
 
+import torch
+from omegaconf import OmegaConf
 from torch.utils.data import Dataset
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
-from omegaconf import OmegaConf
-import torch
 
 @dataclass
 class EnvSpec:
@@ -24,18 +22,18 @@ class EnvSpec:
     # Environment-specific configuration passed through untouched
     config: Dict[str, Any] = field(default_factory=dict)
     # Seed directive: [base] | [min, max] | [min, max, limit]
-    # 1-element list: fixed base seed
+    # 1-element list: seeds drawn from the full 32-bit range, RNG keyed on the value
     # 2-element list: for each env, uniformly random sample a seed in [min, max]
     # 3-element list: as above, but each seed occur at most 'limit' times
     seed: List[int] = field(default_factory=lambda: [0])
-    # Optional explicit per-instance seeds; must be longer than n_envs
+    # Optional explicit per-instance seeds; the first n_envs are used
     seed_list: Optional[List[int]] = None
     max_turns: int = 1
     response_length_per_turn: Optional[int] = None
     # The largest a single observation from this environment may be, in tokens, after the
     # processor has expanded any images. An observation over it is CUT -- its text is
     # trimmed before rendering -- so this is a real ceiling, not advice. Unset it is
-    # vagen/harness/budget.py:DEFAULT_MAX_ENV_RESPONSE, a flat 2048.
+    # vagen/harness/_common/budget.py:DEFAULT_MAX_ENV_RESPONSE, a flat 2048.
     #
     # The environment-side twin of ``response_length_per_turn``: one bounds what the model
     # may write in a turn, this bounds what the environment may hand back. It feeds exactly
@@ -192,8 +190,6 @@ def _generate_from_len_three(
     if limit <= 0:
         raise ValueError("seed[2] must be a positive integer when len(seed) == 3")
     range_size = maximum - minimum + 1
-    if range_size <= 0:
-        raise ValueError("seed range must contain at least one value")
     if range_size * limit < n_envs:
         raise ValueError(
             "seed range with given limit cannot supply enough unique seeds for n_envs"
@@ -223,9 +219,6 @@ def _generate_seeds_for_spec(
     """Generate `n_envs` seeds using either seed_list or seed directive rules."""
     explicit_list = _coerce_to_int_list(spec.seed_list)
     if explicit_list is not None:
-        # `<`, not `<=`: a list of exactly n_envs values is used in full, so demanding
-        # "more than" rejected the obvious way to name every seed you want. The eval side
-        # has always required only `>= n_envs`; this was the one that disagreed.
         if len(explicit_list) < spec.n_envs:
             raise ValueError(
                 f"seed_list for env '{spec.name}' has {len(explicit_list)} values for "
@@ -233,11 +226,8 @@ def _generate_seeds_for_spec(
             )
         return explicit_list[: spec.n_envs]
 
-    directive = _normalize_seed_directive(spec.seed)
+    directive = _normalize_seed_directive(spec.seed)  # never empty
     length = len(directive)
-    if length == 0:
-        directive = [0]
-        length = 1
 
     rng_seed = _make_rng_seed(base_seed, spec, spec_idx, f"seed-{directive}")
     rng = random.Random(rng_seed)
@@ -286,8 +276,6 @@ class AgenticDataset(Dataset):
                 spec_idx,
             )
             for env_seed in seeds:
-                # Each record contains env metadata and the resolved RNG seed
-                data_source = getattr(spec, "data_source", "default")
                 self.items.append(
                     {
                         "env_name": spec.name,
@@ -298,7 +286,7 @@ class AgenticDataset(Dataset):
                         "max_env_response_per_turn": spec.max_env_response_per_turn,
                         "thinking_token_budget": spec.thinking_token_budget,
                         "stop_strings": list(spec.stop_strings),
-                        "data_source": data_source,
+                        "data_source": spec.data_source,
                         "agent_name":"gym_agent",
                         # verl's agent loop stores raw_prompt on every output and reads
                         # it unconditionally. VAGEN builds the prompt inside the loop

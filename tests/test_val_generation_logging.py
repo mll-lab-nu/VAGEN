@@ -7,7 +7,6 @@ publishes no episode ids there is nothing to regroup, and verl's own table is us
 
 from __future__ import annotations
 
-import pytest
 
 from vagen.training.trainer.mixin import VagenV0Mixin
 

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Note that we don't combine the main with ray_trainer as ray_trainer is used by other mpain.
+VAGEN's training entry point (hydra main, Ray task runners for the V0 and V1 trainers).
 """
 
 import logging
@@ -361,11 +361,15 @@ class TaskRunner:
         if lora_rank <= 0:
             lora_rank = config.actor_rollout_ref.model.get("lora_rank", 0)
         ref_in_actor = lora_rank > 0 or config.actor_rollout_ref.model.get("lora_adapter_path") is not None
-        # Ref policy is fused into ActorRolloutRefWorker unless LoRA is used with a dedicated ref model.
         if need_reference_policy(config) and not ref_in_actor:
-            role = Role.ActorRolloutRef
-        else:
-            role = Role.ActorRollout
+            # verl would fuse the ref policy as Role.ActorRolloutRef, which
+            # VagenPPOTrainer._create_actor_rollout_classes does not support.
+            raise NotImplementedError(
+                "the V0 trainer does not support a separate reference policy "
+                "(actor.use_kl_loss or algorithm.use_kl_in_reward without LoRA); "
+                "disable both, or use LoRA so the reference is the base model"
+            )
+        role = Role.ActorRollout
         self.role_worker_mapping[role] = ray.remote(actor_rollout_cls)
         self.mapping[role] = "global_pool"
         return actor_rollout_cls, ray_worker_group_cls
@@ -436,15 +440,6 @@ class TaskRunner:
             # without registering a teacher model worker in role-worker mapping
             self.mapping[Role.TeacherModel] = "teacher_pool"
 
-    def add_ref_policy_worker(self, config, ref_policy_cls):
-        """Ref policy is fused into ActorRolloutRefWorker in the unified model engine.
-
-        Kept for backward compatibility with subclasses that still invoke it; the method
-        is now a no-op because the reference policy lives on the same worker group as
-        the actor/rollout.
-        """
-        return
-
     def run(self, config):
         """Execute the main PPO training workflow.
 
@@ -458,23 +453,16 @@ class TaskRunner:
         # Print the initial configuration. `resolve=True` will evaluate symbolic values.
         from pprint import pprint
 
-        from omegaconf import OmegaConf
-
         from verl.utils.fs import copy_to_local
 
         print(f"TaskRunner hostname: {socket.gethostname()}, PID: {os.getpid()}")
         pprint(OmegaConf.to_container(config, resolve=True))
         OmegaConf.resolve(config)
 
-        actor_rollout_cls, ray_worker_group_cls = self.add_actor_rollout_worker(config)
+        _, ray_worker_group_cls = self.add_actor_rollout_worker(config)
         self.add_critic_worker(config)
-
         self.add_reward_model_resource_pool(config)
-
         self.add_teacher_model_resource_pool(config)
-
-        # Add a reference policy worker if KL loss or KL reward is used.
-        self.add_ref_policy_worker(config, actor_rollout_cls)
 
         # validate config
         validate_config(

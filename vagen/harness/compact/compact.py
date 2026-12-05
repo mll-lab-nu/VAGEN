@@ -10,10 +10,6 @@ class CompactionMakesNoProgress(EpisodeUnusable, RuntimeError):
     """Consecutive conversations closed after one turn, so compaction buys no room."""
 
 
-SUMMARY_REQUEST = "Summarise the conversation so far. Keep every fact needed to continue."
-SUMMARY_PREFIX = "Summary so far: "
-
-
 def _with_summary(summary: str, observation: Msg) -> Msg:
     body = f"{summary}\n\n"
     content = observation.get("content")
@@ -30,8 +26,8 @@ class CompactHarness(BaseHarness):
     """Keep ordinary message history locally and make compaction explicit in the loop."""
 
     splits_episode_across_rows = True
-    SUMMARY_REQUEST = SUMMARY_REQUEST
-    SUMMARY_PREFIX = SUMMARY_PREFIX
+    SUMMARY_REQUEST = "Summarise the conversation so far. Keep every fact needed to continue."
+    SUMMARY_PREFIX = "Summary so far: "
 
     def __init__(
         self,
@@ -42,14 +38,13 @@ class CompactHarness(BaseHarness):
         floor: int = 1,
         **_cfg,
     ):
+        super().__init__(response_len, floor)
         self.budget = budget
         self.summary_budget = summary_budget
         if summary_request_len is None and summary_budget is not None:
-            summary_request_len = len(SUMMARY_REQUEST.split()) * 3
+            # Rough token estimate; training passes the measured length.
+            summary_request_len = len(self.SUMMARY_REQUEST.split()) * 3
         self.summary_request_len = summary_request_len or 0
-        self.response_len = response_len
-        self.floor = max(1, floor)
-        self.summarised_conversations: set[str] = set()
 
     @property
     def reserve(self) -> int:
@@ -69,7 +64,7 @@ class CompactHarness(BaseHarness):
 
         while True:
             if pending is not None:
-                pending_size = client.size([pending])
+                pending_size = client.measure([pending])
                 region_limit = self.generation_limit(
                     self.response_len,
                     self.floor,
@@ -93,18 +88,18 @@ class CompactHarness(BaseHarness):
                             + ". Raise the budget or shrink the per-turn response/observation."
                         )
 
-                    summary_messages = [*messages, user(SUMMARY_REQUEST)]
+                    summary_messages = [*messages, user(self.SUMMARY_REQUEST)]
                     summary = await client.create(
                         summary_messages,
                         **self.sampling(self.summary_budget),
                     )
-                    if self.empty(summary):
+                    if summary.is_empty:
                         env.truncate("empty_generation")
                         return
                     self.summarised_conversations.add(summary.conversation_id)
                     messages = [
                         system,
-                        _with_summary(f"{SUMMARY_PREFIX}{summary.text}", pending),
+                        _with_summary(f"{self.SUMMARY_PREFIX}{summary.text}", pending),
                     ]
                     used = turn_cost = response_spent = 0
                     opening, turns_here = True, 0
@@ -127,7 +122,7 @@ class CompactHarness(BaseHarness):
                 return
 
             response = await client.create(messages, **self.sampling(limit))
-            if self.empty(response):
+            if response.is_empty:
                 env.truncate("empty_generation")
                 return
 

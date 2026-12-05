@@ -5,10 +5,7 @@ import numpy as np
 import json
 
 from .tasks import BaseEvaluationTask, retry_generate_question
-from ..core.object import Object, Gate
-from ..core.relationship import PairwiseRelationshipDiscrete
-from ..actions import BaseAction
-from ..actions import ObserveAction
+from ..core.object import Gate
 from ..utils.utils import hash
 
 """

@@ -14,7 +14,6 @@ in the suite could have caught either. The name is now derived in Python, by the
 from __future__ import annotations
 
 import os
-import subprocess
 
 import pytest
 

@@ -1,6 +1,5 @@
 """Reward contracts and helpers shared by environment implementations."""
 
-from vagen.envs._common.rewards.judge import NullJudge, StructuredJudge, parse_items, shared_judge
 from vagen.envs._common.rewards.factory import (
     HasStateReward,
     build_env,
@@ -8,8 +7,9 @@ from vagen.envs._common.rewards.factory import (
     state_reward_spec_of,
     supports_state_reward,
 )
+from vagen.envs._common.rewards.judge import NullJudge, StructuredJudge, shared_judge
 from vagen.envs._common.rewards.spans import spread, tagged_span, token_offsets, tokens_covering
-from vagen.envs._common.rewards.spatial import exact_relation_match, f1, grouped_f1
+from vagen.envs._common.rewards.spatial import grouped_f1
 from vagen.envs._common.rewards.state import (
     DEFAULT_SCORE_BASE,
     TAGS,
@@ -26,10 +26,7 @@ __all__ = [
     "StructuredJudge",
     "TAGS",
     "build_env",
-    "exact_relation_match",
-    "f1",
     "grouped_f1",
-    "parse_items",
     "shared_judge",
     "spread",
     "tagged_span",

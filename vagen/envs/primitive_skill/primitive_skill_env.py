@@ -42,7 +42,6 @@ class PrimitiveSkillEnvConfig:
     render_mode: str = "vision"        # vision | text
     max_actions_per_step: int = 2
     action_sep: str = "|"
-    max_steps: int = 10
     record_video: bool = False
     video_record_dir: str = "./test"
     mask_success: bool = True
@@ -292,8 +291,6 @@ class PrimitiveSkillEnv(GymImageEnv):
             metrics["traj_metrics"]["success"] = True
 
         done = bool(terminated) or bool(truncated)
-        if isinstance(done, np.bool_):
-            done = bool(done)
 
         # Compute reward
         reward = compute_reward(

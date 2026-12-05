@@ -1,5 +1,5 @@
-from dataclasses import dataclass, field
-from typing import Set, Dict, List, Tuple, Optional, Union, Iterable
+from dataclasses import dataclass
+from typing import Set, Dict, List, Tuple, Optional, Union
 import random
 import copy
 

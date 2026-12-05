@@ -11,8 +11,7 @@ from functools import wraps
 from ..core.room import Room
 from ..core.object import Agent, Gate
 from ..utils.eval_utilities import evaluate_task_answer, resolve_gate_orientation
-from ..actions import RotateAction, ObserveAction
-from ..utils.action_utils import action_results_to_text
+from ..actions import ObserveAction
 from ..core.relationship import (PairwiseRelationshipDiscrete, OrientationRel)
 from ..utils.utils import hash
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from vagen.training.agent_loop.gym_loop import GymEnvAdapter, _accepts_response
+from vagen.envs._common.adapter import GymEnvAdapter, _accepts_response
 from vagen.envs._common.rewards import build_env, state_reward_names
 from vagen.envs import TurnLimit
 from vagen.envs import StateRewardSpec, StateRewardWrapper
