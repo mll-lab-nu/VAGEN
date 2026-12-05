@@ -478,13 +478,13 @@ it, a save that fails half-way leaves the previous one whole, and a resumed run
 (`resume_mode: auto` or `resume_path`) reads the score to beat (`dev_score`) back from
 `best_actor/best.json`. A changed metric, data source or mode starts a new bar. To select
 on success rather than reward, which includes the format bonus:
-`++trainer.best_actor_metric=traj_success`. Override these three keys with `++`: they are not
-declared in the yaml, and every shipped script already sets `best_actor_data_source`, so `+`
-fails for that one and a bare key fails for the other two.
+`++trainer.best_actor_metric=traj_success`. Override all three keys with `++`: they are not
+declared in the yaml (a bare key fails), and every shipped script already sets
+`best_actor_data_source` (`+` fails on it).
 
 `max_actor_ckpt_to_keep` / `max_critic_ckpt_to_keep` count the `global_step_*` checkpoints
 on disk, not only the ones this process saved: a resumed run also prunes the ones written
-before the resume. A step directory goes once neither role is left in it.
+before the resume. A step directory is removed once no role subdirectory remains.
 
 ---
 
