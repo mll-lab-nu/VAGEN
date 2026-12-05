@@ -10,7 +10,6 @@ from vagen.training.trainer.logic import (
     IGNORE_RETURN,
     collect_registry_metrics,
     default_eps,
-    kl_penalty_term,
     pad_to_multiple,
     value_mask_from_returns,
 )
@@ -127,11 +126,6 @@ def test_empty_registry_is_a_no_op():
 # ------------------------------------------------------------------- misc
 
 
-def test_kl_penalty_term_is_negative_beta_times_kld():
-    kld = torch.tensor([[1.0, -2.0]])
-    torch.testing.assert_close(kl_penalty_term(kld, 0.5), torch.tensor([[-0.5, 1.0]]))
-
-
 @pytest.mark.parametrize(
     "size,multiple,expected",
     [(10, 4, 2), (12, 4, 0), (1, 8, 7), (0, 4, 0), (9, 1, 0)],
@@ -148,7 +142,6 @@ def test_pad_to_multiple_rejects_nonpositive():
 
 # ------------------------------------------------------- no-concat index bookkeeping
 
-import numpy as np
 
 from vagen.training.trainer.logic import traj_idx_for_interleaved_repeat
 

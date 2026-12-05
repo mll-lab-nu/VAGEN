@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Callable, Mapping
 
 PERCEPTION = "perception"
 REASONING = "reasoning"
 PREDICTION = "prediction"
 ANSWER = "answer"
-THINK = "think"
 
 WM_FORMAT = (
     "<perception>...</perception>"
@@ -22,8 +22,6 @@ WM_FORMAT = (
     "<prediction>...</prediction>"
     "<answer>...</answer>"
 )
-FREE_THINK_FORMAT = "<think>...</think><answer>...</answer>"
-ANSWER_FORMAT = "<answer>...</answer>"
 
 _TAG_ALIASES = {
     PERCEPTION: (PERCEPTION, "observation"),
@@ -167,19 +165,6 @@ def parse_answer_sections(response: str, *, lenient: bool = False) -> ResponseSe
     )
 
 
-def canonical_wm(sections: ResponseSections) -> str:
-    return (
-        f"<perception>{sections.perception}</perception>"
-        f"<reasoning>{sections.reasoning}</reasoning>"
-        f"<prediction>{sections.prediction}</prediction>"
-        f"<answer>{sections.answer}</answer>"
-    )
-
-
-def canonical_free_think(sections: ResponseSections) -> str:
-    return f"<think>{sections.reasoning}</think><answer>{sections.answer}</answer>"
-
-
 def split_actions(text: str, separator: str, maximum: int, *, lower: bool = True) -> list[str]:
     actions = [part.strip() for part in text.split(separator) if part.strip()][:maximum]
     return [action.lower() for action in actions] if lower else actions
@@ -196,20 +181,41 @@ def action_count_within_limit(text: str, separator: str, maximum: int) -> bool:
     return 1 <= len(actions) <= maximum
 
 
+def parse_actions(
+    response: str,
+    parsers: Mapping[str, Callable[[str], ResponseSections]],
+    prompt_format: str,
+    action_sep: str,
+    max_actions: int,
+    *,
+    lower: bool = True,
+) -> dict:
+    """Parse ``response`` with the env's parser for ``prompt_format`` into action fields."""
+    if prompt_format not in parsers:
+        raise ValueError(f"Unknown prompt format: {prompt_format}")
+    sections = parsers[prompt_format](response)
+    actions = split_actions(sections.answer, action_sep, max_actions, lower=lower)
+    return {
+        "perception_content": sections.perception,
+        "reasoning_content": sections.reasoning,
+        "prediction_content": sections.prediction,
+        "action_content": action_sep.join(actions),
+        "actions": actions,
+        "format_correct": sections.format_correct
+        and action_count_within_limit(sections.answer, action_sep, max_actions),
+    }
+
+
 __all__ = [
     "ANSWER",
-    "ANSWER_FORMAT",
-    "FREE_THINK_FORMAT",
     "PERCEPTION",
     "PREDICTION",
     "REASONING",
     "ResponseSections",
-    "THINK",
     "WM_FORMAT",
     "action_count_within_limit",
-    "canonical_free_think",
-    "canonical_wm",
     "loose_section",
+    "parse_actions",
     "parse_answer_sections",
     "parse_free_think_sections",
     "parse_wm_sections",

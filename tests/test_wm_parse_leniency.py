@@ -13,7 +13,11 @@ from __future__ import annotations
 
 import pytest
 
-from vagen.envs.sokoban.utils.utils import parse_wm
+from vagen.envs.sokoban.utils.utils import parse_response
+
+
+def parse_wm(response, **kwargs):
+    return parse_response(response, prompt_format="wm", **kwargs)
 
 CANONICAL = (
     "<perception>A box is below me</perception>"

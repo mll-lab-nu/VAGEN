@@ -69,7 +69,7 @@ def build_table(episodes: list[dict], step: int, previous=None):
     for e in episodes:
         row += [
             e.get("episode"),
-            e.get("reward", e.get("score")),
+            e.get("reward"),
             e.get("success"),
             wandb.Html(e["html"]),
         ]

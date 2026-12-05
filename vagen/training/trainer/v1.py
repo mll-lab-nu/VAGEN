@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 import torch
@@ -23,6 +23,7 @@ from vagen.models import replace_image_tokens_for_logging
 from vagen.training.filters import FILTER_REGISTRY
 from vagen.training.metrics import METRIC_REGISTRY
 from vagen.training.tq_utils import (
+    object_array,
     extend_aligned_columns,
     parse_tq_trajectory_key,
     trajectory_columns,
@@ -33,13 +34,6 @@ from vagen.training.trainer.mixin import VagenLogicMixin, rollout_metadata_colum
 from vagen.utils.concat_val_multi_turn import concat_val_multi_turn
 from vagen.utils.episode_log import describe_columns, rows_from_validation
 from vagen.utils.wandb_episodes import EpisodeTableLogger
-
-
-def _object_array(values: Iterable[Any]) -> np.ndarray:
-    values = list(values)
-    result = np.empty(len(values), dtype=object)
-    result[:] = values
-    return result
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -143,15 +137,14 @@ class VagenV1Mixin(VagenLogicMixin):
     def _vagen_filter_tq(self, batch: KVBatchMeta, metrics: dict) -> KVBatchMeta:
         """Run the shipped reward-variance filters before V1 pads the row batch.
 
-        What the advantage step needs from here (the filter's loss scale, and that the
-        custom metrics were already taken on the unfiltered rows) is kept on the trainer,
-        not in ``batch.extra_info``: verl replaces the KVBatchMeta in between with the one
-        ``tq.kv_batch_put`` returns, whose ``extra_info`` comes from the TQ server.
+        Custom metrics are taken here, on the unfiltered rows. The filter's loss scale is
+        kept on the trainer for ``_compute_advantage``, not in ``batch.extra_info``: verl
+        replaces the KVBatchMeta in between with the one ``tq.kv_batch_put`` returns.
         """
         cfg = self.config.get("filter", None)
         data = self._vagen_filter_data(batch)
         self._vagen_collect_metrics(data, metrics)
-        self._vagen_pending_advantage = {"metrics_collected": True, "scale": 1.0}
+        self._vagen_pending_advantage_scale = 1.0
         if not (cfg and cfg.get("enable", False)):
             return batch
         if cfg.name not in self._SUPPORTED_LEGACY_FILTERS:
@@ -168,7 +161,7 @@ class VagenV1Mixin(VagenLogicMixin):
         if dropped_keys:
             tq.kv_clear(keys=dropped_keys, partition_id=batch.partition_id)
 
-        self._vagen_pending_advantage["scale"] = float(
+        self._vagen_pending_advantage_scale = float(
             metrics.get("filter/train/top_p/loss_scale", 1.0)
         )
         return KVBatchMeta(
@@ -232,18 +225,11 @@ class VagenV1Mixin(VagenLogicMixin):
         )
         data = self._vagen_write_value_mask(data)
 
-        # Set by _vagen_filter_tq for this batch; consumed so it cannot leak into the next.
-        pending = self.__dict__.pop("_vagen_pending_advantage", None) or {}
-        scale = float(pending.get("scale", 1.0))
+        # Set by _vagen_filter_tq (verl always calls _balance_batch first); popped so it
+        # cannot leak into the next batch.
+        scale = self.__dict__.pop("_vagen_pending_advantage_scale", 1.0)
         if scale != 1.0:
             data.batch["advantages"] = data.batch["advantages"] * scale
-
-        if not pending.get("metrics_collected", False):
-            real_indices = [
-                index for index, tag in enumerate(batch.tags) if not tag.get("is_padding", False)
-            ]
-            metric_data = data.select_idxs(real_indices) if real_indices else data[:0]
-            self._vagen_collect_metrics(metric_data, metrics)
 
         write_fields = ["advantages", "returns"]
         if self.config.algorithm.use_kl_in_reward:
@@ -284,7 +270,7 @@ class VagenV1Mixin(VagenLogicMixin):
         self.metrics = metrics
         self._vagen_rescope_row_metrics_to_episodes()
 
-    def _vagen_materialize_validation_rows(self, batch: KVBatchMeta) -> DataProto:
+    def _vagen_materialize_rows(self, batch: KVBatchMeta) -> DataProto:
         fields = [
             "uid",
             "session_id",
@@ -329,13 +315,13 @@ class VagenV1Mixin(VagenLogicMixin):
             batch_size=len(batch),
         )
         non_tensor = trajectory_columns(extras, keys=batch.keys, uids=uids)
-        non_tensor["uid"] = _object_array(uids)
+        non_tensor["uid"] = object_array(uids)
         if session_ids:
-            non_tensor["session_id"] = _object_array(session_ids)
+            non_tensor["session_id"] = object_array(session_ids)
         for name in ("num_turns", "reward_model", "data_source"):
             value = raw.pop(name, None)
             if value is not None:
-                non_tensor[name] = _object_array(unwrap_non_tensor(item) for item in _as_list(value))
+                non_tensor[name] = object_array(unwrap_non_tensor(item) for item in _as_list(value))
         return DataProto(batch=tensor_batch, non_tensor_batch=non_tensor)
 
     @staticmethod
@@ -406,7 +392,7 @@ class VagenV1Mixin(VagenLogicMixin):
                 batch = self._compute_reward_colocate(batch)
                 self.checkpoint_manager.update_weights()
 
-            rows = self._vagen_materialize_validation_rows(batch)
+            rows = self._vagen_materialize_rows(batch)
             session_pairs = sorted(
                 {
                     (str(rows.non_tensor_batch["group_idx"][index]), int(rows.non_tensor_batch["traj_idx"][index]))
@@ -415,7 +401,7 @@ class VagenV1Mixin(VagenLogicMixin):
             )
             target = DataProto(
                 batch=TensorDict({}, batch_size=len(session_pairs)),
-                non_tensor_batch={"uid": _object_array(group for group, _ in session_pairs)},
+                non_tensor_batch={"uid": object_array(group for group, _ in session_pairs)},
             )
             merged = concat_val_multi_turn(rows, target, self.tokenizer, self.processor)
 
@@ -506,7 +492,7 @@ class VagenV1Mixin(VagenLogicMixin):
         VAGEN's episode metadata and excludes synthetic padding rows.
         """
         with marked_timer("dump_rollout_generations", timing_raw, color="green"):
-            rows = self._vagen_materialize_validation_rows(batch)
+            rows = self._vagen_materialize_rows(batch)
             real_indices = [
                 index
                 for index, tag in enumerate(batch.tags)
@@ -572,7 +558,7 @@ class VagenV1Mixin(VagenLogicMixin):
                 shell = DataProto(
                     batch=TensorDict({}, batch_size=len(ordered)),
                     non_tensor_batch={
-                        "image_data": _object_array(images[index] for index in ordered)
+                        "image_data": object_array(images[index] for index in ordered)
                     },
                 )
                 self._vagen_dump_images(shell)
@@ -588,9 +574,7 @@ class VagenV1Mixin(VagenLogicMixin):
 
     def on_validate_end(self):
         super().on_validate_end()
-        logger_ = getattr(self, "_vagen_val_logger", None)
-        if logger_ is not None:
-            logger_.flush()
+        self._vagen_flush_val_logger()
         self.metrics = getattr(self, "_vagen_last_val_metrics", {})
         if self._vagen_best_actor_due() is None:
             return
@@ -608,9 +592,7 @@ class VagenV1Mixin(VagenLogicMixin):
     def on_train_end(self):
         self._vagen_flush_images()
         self._vagen_flush_hf()
-        logger_ = getattr(self, "_vagen_val_logger", None)
-        if logger_ is not None:
-            logger_.flush()
+        self._vagen_flush_val_logger()
         return super().on_train_end()
 
     def _vagen_shutdown_dataloaders(self) -> None:
@@ -634,9 +616,7 @@ class VagenV1Mixin(VagenLogicMixin):
         """
         self._vagen_flush_images()
         self._vagen_flush_hf()
-        logger_ = getattr(self, "_vagen_val_logger", None)
-        if logger_ is not None:
-            logger_.flush()
+        self._vagen_flush_val_logger()
         self._vagen_shutdown_dataloaders()
         return super()._shutdown_dump_executor()
 

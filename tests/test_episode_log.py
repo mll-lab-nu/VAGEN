@@ -8,7 +8,6 @@ ordering, and that the frames the agent saw actually make it into the cell.
 
 from __future__ import annotations
 
-import re
 
 import pytest
 
@@ -67,7 +66,7 @@ def test_summary_counts_turns_and_conversations():
     ]
     (e,) = episode_rows(rows)
     assert (e["episode"], e["turns"], e["conversations"]) == ("0/0", 2, 2)
-    assert e["score"] == 0.75 and e["success"] == 1.0
+    assert e["reward"] == 0.75 and e["success"] == 1.0
 
 
 def test_rows_without_episode_ids_still_log_one_each():
@@ -102,7 +101,6 @@ def test_the_manager_restores_the_per_row_columns():
     repeated. If verl drops the extra_fields carrying them, every turn sorts equal and
     the transcript reads as a coherent episode that never happened -- silently.
     """
-    import numpy as np
 
     from vagen.training.agent_loop.multi_output import MultiOutputAgentLoopWorker as W
 

@@ -2,8 +2,8 @@
 # sokoban | default_gae | concat | Qwen2.5-VL-3B + state reward (LLM judge)
 #
 # Scores <perception>/<prediction> with an LLM judge, which this script starts and stops
-# (scripts/start_judge.sh). To use a judge you already run, set START_JUDGE=0 and pass
-# +data.env_overrides.state_reward.judge_base_url=http://host:port/v1
+# (scripts/start_judge.sh). To use a judge you already run, on any host:
+#   START_JUDGE=0 JUDGE_URL=http://host:port bash examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh
 #
 #   bash examples/train/sokoban/train_default_gae_sr_qwen25vl3b.sh [hydra overrides...]
 #
@@ -32,6 +32,7 @@ python3 -m vagen.training.main \
     data.train_files=examples/train/sokoban/train_sokoban_vision_sr.yaml \
     data.val_files="[examples/train/sokoban/test_sokoban_vision_sr.yaml,examples/train/sokoban/dev_sokoban_vision_sr.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
+    ++data.env_overrides.state_reward.judge_base_url="${JUDGE_URL}/v1" \
     actor_rollout_ref.model.path="${MODEL}" \
     critic.model.path="${MODEL}" \
     critic.enable=True \

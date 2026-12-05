@@ -30,7 +30,6 @@ python3 -m vagen.training.main \
     data.val_files="[examples/train/sokoban/test_sokoban_wm_think_text.yaml,examples/train/sokoban/dev_sokoban_wm_think_text.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     algorithm.adv_estimator=grpo \
     actor_rollout_ref.actor.optim.lr=3e-5 \
     actor_rollout_ref.actor.use_kl_loss=False \

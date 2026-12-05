@@ -1,4 +1,4 @@
-from typing import Any, Dict, Union, List
+from typing import Any, Dict, Union
 import numpy as np
 import torch
 import sapien.core as sapien
@@ -7,15 +7,11 @@ from mani_skill.agents.robots import Fetch, Panda
 from mani_skill.envs.sapien_env import BaseEnv
 from mani_skill.envs.utils import randomization
 from mani_skill.sensors.camera import CameraConfig
-from mani_skill.utils import common, sapien_utils
+from mani_skill.utils import sapien_utils
 from mani_skill.utils.building import articulations, actors
 from mani_skill.utils.building.ground import build_ground
 from mani_skill.utils.structs.pose import Pose
-from mani_skill.utils.io_utils import load_json
 from mani_skill.utils.registration import register_env
-from mani_skill import PACKAGE_ASSET_DIR
-from mani_skill.utils.geometry.geometry import transform_points
-from collections import defaultdict
 
 @register_env("PutAppleInDrawer", max_episode_steps=3000)
 class PutAppleInDrawerEnv(BaseEnv):
@@ -160,7 +156,7 @@ class PutAppleInDrawerEnv(BaseEnv):
         info = self._get_obs_info()
 
         def stage0_success(info):
-            return info[f"is_apple_grasped"]
+            return info["is_apple_grasped"]
         
         def _apple_in_drawer(info):
             abs_diff_xy = torch.abs(info["apple_position"][:, :2] - info["drawer_position"][:, :2])

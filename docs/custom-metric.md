@@ -60,10 +60,12 @@ Metrics registered with `@register_metric` are automatically available for use d
 
 ## Example: Reward Variance Metric
 
-The built-in `reward_variance` metric computes the mean within-group reward variance:
+A self-contained sketch of the built-in `reward_variance` metric, the mean within-group
+reward variance (the real one, in `vagen/training/metrics/episode/`, shares its grouping
+code with the filter):
 
 ```python
-@register_metric("reward_variance")
+@register_metric("my_reward_variance")   # "reward_variance" is taken
 def reward_variance(data: DataProto, ddof=0) -> float:
     """Compute mean of within-group reward variances."""
     import torch

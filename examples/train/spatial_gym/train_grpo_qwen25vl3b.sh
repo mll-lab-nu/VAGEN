@@ -3,7 +3,8 @@
 #
 # Needs the room dataset (not in git):
 #   hf download yw12356/spatial_gym_dataset --repo-type dataset --local-dir vagen/envs/spatial_gym/room_data
-# Validates on test only: training uses every room, so there is no disjoint dev.
+# Validates on test only: training uses every room, so there is no disjoint dev -- and no
+# best actor is kept (save_best_actor=False), since selecting on test is refused.
 # max_response_length holds the WHOLE episode, because the reward is paid only on the final
 # cogmap turn after 10 exploration turns: 11 x 1024 + 10 x 700 (observations) = 18264.
 #
@@ -31,9 +32,8 @@ python3 -m vagen.training.main \
     critic.fsdp.full_determinism=True \
     data.train_files=examples/train/spatial_gym/train_spatial_gym_vision.yaml \
     data.val_files=examples/train/spatial_gym/test_spatial_gym_vision.yaml \
-    ++trainer.best_actor_data_source=dev \
+    trainer.save_best_actor=False \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     algorithm.adv_estimator=grpo \
     trainer.harness=concat \
     data.train_batch_size=32 \

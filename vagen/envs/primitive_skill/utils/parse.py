@@ -11,17 +11,14 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from vagen.envs._common.response_format import (
-    action_count_within_limit,
+    parse_actions,
     parse_free_think_sections,
     parse_wm_sections,
-    split_actions,
 )
 
-PROMPT_FORMATS = frozenset({"wm", "free_think"})
+_PARSERS = {"free_think": parse_free_think_sections, "wm": parse_wm_sections}
+PROMPT_FORMATS = frozenset(_PARSERS)
 
-# ---------------------------------------------------------------------------
-# Parse patterns (same structure as navigation)
-# ---------------------------------------------------------------------------
 
 def parse_response(
     response: str,
@@ -29,35 +26,8 @@ def parse_response(
     action_sep: str = "|",
     max_actions: int = 2,
 ) -> Dict[str, Any]:
-    """Parse an LLM response and extract actions.
-
-    Returns dict with keys:
-        llm_raw_response, actions, format_correct,
-        and optional think/observation/prediction text.
-    """
-    result: Dict[str, Any] = {
-        "llm_raw_response": response,
-        "actions": [],
-        "format_correct": False,
-    }
-
-    if prompt_format == "free_think":
-        sections = parse_free_think_sections(response)
-    elif prompt_format == "wm":
-        sections = parse_wm_sections(response)
-    else:
-        raise ValueError(f"Unknown prompt_format: {prompt_format}")
-
-    result.update(
-        perception_content=sections.perception,
-        reasoning_content=sections.reasoning,
-        prediction_content=sections.prediction,
-        action_content=sections.answer,
-        format_correct=sections.format_correct
-        and action_count_within_limit(sections.answer, action_sep, max_actions),
-        actions=split_actions(sections.answer, action_sep, max_actions, lower=False),
-    )
-    return result
+    """Parse an LLM response into actions (case preserved), ``format_correct`` and section texts."""
+    return parse_actions(response, _PARSERS, prompt_format, action_sep, max_actions, lower=False)
 
 
 def compute_reward(

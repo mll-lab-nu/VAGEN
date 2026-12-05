@@ -1,6 +1,5 @@
 import os
-import numpy as np
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Tuple
 
 from vagen.envs import GymImageEnv
 from .env_config import SpatialGymConfig
@@ -25,13 +24,8 @@ class SpatialGym(GymImageEnv):
     def __init__(self, env_config: Dict[str, Any]):
         super().__init__(env_config)
         if isinstance(env_config, dict):
-            try:
-                valid_fields = SpatialGymConfig.__dataclass_fields__.keys()
-                filtered_config = {k: v for k, v in env_config.items() if k in valid_fields}
-                self.config = SpatialGymConfig(**filtered_config)
-            except Exception as e:
-                print(f"Warning: partial config init failed: {e}. Using default config.")
-                self.config = SpatialGymConfig()
+            valid_fields = SpatialGymConfig.__dataclass_fields__.keys()
+            self.config = SpatialGymConfig(**{k: v for k, v in env_config.items() if k in valid_fields})
         else:
             self.config = env_config
 

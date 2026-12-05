@@ -2,7 +2,7 @@
 
     python -m vllm.entrypoints.openai.api_server --model Qwen/Qwen3-4B-Instruct-2507 \\
         --port 8123 --gpu-memory-utilization 0.35 --max-model-len 4096 &
-    JUDGE_URL=http://127.0.0.1:8123/v1 python tools/judge_eval.py
+    JUDGE_URL=http://127.0.0.1:8123 python tools/judge_eval.py   # /v1 optional
 
 Measured on Qwen3-4B-Instruct-2507, 2026-08-11: **13/14 exact, 6/7 on the "same" cases**.
 The single miss is genuinely ambiguous -- "level with me" states the row and not the
@@ -14,8 +14,8 @@ time. One explanation is that the judge mis-parses the "same row"/"same column" 
 the prompt's own examples use -- the model would then be punished for saying "same" and
 would learn not to. This measures that directly.
 """
-import asyncio, json, os, sys
-from vagen.rewards.judge import StructuredJudge
+import asyncio, os
+from vagen.envs._common.rewards.judge import StructuredJudge
 from vagen.envs.sokoban.state_reward_spec import JUDGE_PROMPT
 
 B = lambda v, h: {"object_id": "box", "vertical_relation": v, "horizontal_relation": h}
@@ -53,7 +53,7 @@ def norm(items):
     return sorted(out, key=str)
 
 async def main():
-    j = StructuredJudge(base_url=os.environ.get("JUDGE_URL","http://127.0.0.1:8123/v1"),
+    j = StructuredJudge(base_url=os.environ.get("JUDGE_URL", "http://127.0.0.1:8123").rstrip("/").removesuffix("/v1") + "/v1",
                         model=os.environ.get("JUDGE_MODEL","Qwen/Qwen3-4B-Instruct-2507"))
     got = await j.parse_batch([JUDGE_PROMPT.format(content=c[0]) for c in CASES])
     exact = same_ok = same_tot = 0

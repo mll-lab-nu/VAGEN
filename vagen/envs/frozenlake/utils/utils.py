@@ -1,70 +1,19 @@
 import numpy as np
 from typing import Dict, List, Optional
-from PIL import Image
 
 from vagen.envs._common.response_format import (
-    action_count_within_limit,
-    canonical_free_think,
-    canonical_wm,
+    parse_actions,
     parse_free_think_sections,
     parse_wm_sections,
-    split_actions,
 )
 
-PROMPT_FORMATS = frozenset({"wm", "free_think"})
-
-
-def parse_free_think(response: str, action_sep: str = ",", max_actions: int = 3) -> Dict:
-    sections = parse_free_think_sections(response)
-    actions = split_actions(sections.answer, action_sep, max_actions)
-    action_content = action_sep.join(actions)
-
-    return {
-        "llm_raw_response": response,
-        "llm_response": canonical_free_think(sections),
-        "perception_content": "",
-        "reasoning_content": sections.reasoning,
-        "prediction_content": "",
-        "action_content": action_content,
-        "actions": actions,
-        "format_correct": sections.format_correct
-        and action_count_within_limit(sections.answer, action_sep, max_actions),
-    }
-
-
-def parse_wm(response: str, action_sep: str = ",", max_actions: int = 3) -> Dict:
-    sections = parse_wm_sections(response)
-    actions = split_actions(sections.answer, action_sep, max_actions)
-    action_content = action_sep.join(actions)
-
-    return {
-        "llm_raw_response": response,
-        "llm_response": canonical_wm(sections),
-        "perception_content": sections.perception,
-        "reasoning_content": sections.reasoning,
-        "prediction_content": sections.prediction,
-        "action_content": action_content,
-        "actions": actions,
-        "format_correct": sections.format_correct
-        and action_count_within_limit(sections.answer, action_sep, max_actions),
-    }
+_PARSERS = {"free_think": parse_free_think_sections, "wm": parse_wm_sections}
+PROMPT_FORMATS = frozenset(_PARSERS)
 
 
 def parse_response(response: str, prompt_format: str = "free_think", action_sep: str = ",", max_actions: int = 3) -> Dict:
     """Parse LLM response based on the specified prompt format"""
-    if prompt_format == "free_think":
-        return parse_free_think(response, action_sep, max_actions)
-    elif prompt_format == "wm":
-        return parse_wm(response, action_sep, max_actions)
-    else:
-        raise ValueError(f"Unknown prompt format: {prompt_format}")
-
-
-def numpy_to_pil(numpy_array: np.ndarray) -> Image.Image:
-    """Convert numpy (H, W, 3) to PIL.Image in RGB."""
-    if numpy_array.shape[-1] == 3:
-        return Image.fromarray(numpy_array.astype(np.uint8), mode="RGB")
-    raise ValueError(f"Unsupported channels: {numpy_array.shape[-1]}. Expected 3 (RGB).")
+    return parse_actions(response, _PARSERS, prompt_format, action_sep, max_actions)
 
 
 def generate_random_map(size: int = 8, p: float = 0.8, seed: Optional[int] = None) -> List[str]:

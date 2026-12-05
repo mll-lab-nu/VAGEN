@@ -1,130 +1,83 @@
 from __future__ import annotations
 import asyncio
 import random
+import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 from PIL import Image
 from vagen.evaluation.backends._common.base import EvaluationBackend
 
+
 @dataclass
 class ThrottleRetryPolicy:
-    """Config for concurrency gate and retry backoff."""
+    """Concurrency gate and retry backoff."""
     max_concurrency: int = 2
     max_retries: int = 6
     min_backoff: float = 0.5
     max_backoff: float = 8.0
-    backoff_multiplier: float = 2.0
-    jitter_frac: float = 0.25
     shared_gate: Optional[asyncio.Semaphore] = None
-    retryable_status_codes: Tuple[int, ...] = (429, 500, 502, 503, 504)
+
 
 def _get_status_code(exc: BaseException) -> Optional[int]:
-    """Extract HTTP status code from various exception types."""
-    # Try status_code first (OpenAI, Anthropic, most REST APIs)
-    code = getattr(exc, "status_code", None)
-    if isinstance(code, int):
-        return code
-
-    # Try code attribute (Google API exceptions, gRPC)
-    code = getattr(exc, "code", None)
-    if isinstance(code, int):
-        return code
-
-    # Try from response object
-    resp = getattr(exc, "response", None)
-    if resp is not None:
-        code = getattr(resp, "status_code", None)
+    """HTTP status from the exception (``status_code``, ``code``, or its ``response``)."""
+    for code in (getattr(exc, "status_code", None), getattr(exc, "code", None),
+                 getattr(getattr(exc, "response", None), "status_code", None)):
         if isinstance(code, int):
             return code
-
     return None
 
+
 def _get_retry_after_seconds(exc: BaseException) -> Optional[float]:
-    """Extract retry delay from exception headers or message."""
-    # Try from response headers first
-    resp = getattr(exc, "response", None)
-    headers = getattr(resp, "headers", None)
+    """Retry delay from a ``Retry-After`` header, or from the message (Gemini: "retry in 7.7s")."""
+    headers = getattr(getattr(exc, "response", None), "headers", None)
     if headers:
         ra = headers.get("retry-after") or headers.get("Retry-After")
         if ra is not None:
             try:
                 return float(ra)
-            except Exception:
+            except (TypeError, ValueError):
                 pass
-
-    # Try parsing from error message (e.g., Gemini: "Please retry in 7.787239912s.")
-    import re
-    msg = str(exc)
-    match = re.search(r'retry in ([\d.]+)s', msg, re.IGNORECASE)
+    match = re.search(r"retry in ([\d.]+)s", str(exc), re.IGNORECASE)
     if match:
         try:
             return float(match.group(1))
-        except Exception:
+        except ValueError:
             pass
-
     return None
 
-def _is_transient_network_error(exc: BaseException) -> bool:
-    name = exc.__class__.__name__.lower()
-    msg = str(exc).lower()
-    hints = [
-        "timeout", "timed out", "rate limit", "ratelimit", "too many requests",
-        "connection reset", "connection aborted", "connection error",
-        "temporarily unavailable", "service unavailable", "bad gateway",
-        "gateway timeout", "retry later",
-    ]
-    return any(h in msg for h in hints) or any(h in name for h in ["timeout", "ratelimit", "rate"])
 
 def _is_non_retryable(exc: BaseException) -> bool:
     """Whether this error will fail again however many times it is sent.
 
-    ★ The status code decides whenever there is one, and the prose is only consulted when
-    there is not. It used to be the other way round: the message was substring-matched for
-    "invalid", "auth", "not found" *before* the code was considered, so a 500 whose body
-    happened to contain the word "invalid" -- common in upstream-proxy wording -- was
-    classified permanent and never retried. The episode then died and was scored as a task
-    failure. Measured: `500 with 'invalid' in body` -> retry=False, against
-    `500 server` -> retry=True.
+    The status code decides whenever there is one: a 5xx whose body says "invalid" is still
+    a server error. The wording is consulted only when there is no code.
     """
-    # A bug in our own code fails identically every time; retrying it only adds the
-    # backoff before the same traceback.
+    # A bug in our own code fails identically every time.
     if isinstance(exc, (TypeError, NameError, ImportError)):
         return True
     code = _get_status_code(exc)
     if code is not None:
-        # 4xx is the client's fault and will not change on a retry. 408 and 429 are the
-        # exceptions: a timeout and a request to wait, not refusals.
+        # 4xx is the client's fault, except 408 (timeout) and 429 (wait and retry).
         return 400 <= code < 500 and code not in (408, 429)
-
     name = exc.__class__.__name__.lower()
     msg = str(exc).lower()
-    # No code to go on, so the wording is all there is. Kept narrow, and it can no longer
-    # overrule a 5xx.
-    non_retryable_hints = [
-        "authentication", "api key", "permission", "not found", "bad request",
-        "invalid_api_key", "invalid api key",
-    ]
-    return any(h in name or h in msg for h in non_retryable_hints)
+    hints = ("authentication", "api key", "permission", "not found", "bad request",
+             "invalid_api_key", "invalid api key")
+    return any(h in name or h in msg for h in hints)
 
-def _is_retryable(exc: BaseException, retryable_codes: Tuple[int, ...]) -> bool:
-    """Retry anything not clearly permanent. The default is to retry.
 
-    ★ ``retryable_codes`` is deliberately NOT used as a whitelist. It was accepted and
-    ignored, and switching it on looked like the fix -- but the declared
-    ``(429, 500, 502, 503, 504)`` is not the set of codes that mean "try again". It omits
-    520/522/524 (Cloudflare in front of an endpoint), **529** (Anthropic's routine
-    `overloaded_error`), 501 and 507. Treating those as permanent makes one HTTP call and
-    then scores the episode as a task failure, which on a loaded endpoint eats episodes.
+def _is_retryable(exc: BaseException) -> bool:
+    """Retry anything not clearly permanent.
 
-    So the parameter narrows nothing and the decision is entirely
-    ``not _is_non_retryable``: a 4xx other than 429 is the client's fault, everything else
-    gets another go.
+    Deliberately not a whitelist of codes: 520/522/524 (Cloudflare) and 529 (Anthropic
+    overloaded) are routine and transient, and a whitelist that misses them scores the
+    episode as a task failure after one call.
     """
-    del retryable_codes
     return not _is_non_retryable(exc)
 
+
 class ThrottledAdapter(EvaluationBackend):
-    """Thin wrapper adding concurrency gate and retry backoff to any backend."""
+    """Wraps any backend with a concurrency gate and retry backoff."""
 
     def __init__(self, inner: EvaluationBackend, policy: Optional[ThrottleRetryPolicy] = None):
         self.inner = inner
@@ -141,6 +94,10 @@ class ThrottledAdapter(EvaluationBackend):
         return self.inner.format_assistant_turn(text)
 
     @property
+    def model(self) -> Any:
+        return getattr(self.inner, "model", None)
+
+    @property
     def last_raw(self) -> Any:
         """The inner adapter's last raw API response (see OpenRouterAdapter.last_raw)."""
         return getattr(self.inner, "last_raw", None)
@@ -152,27 +109,19 @@ class ThrottledAdapter(EvaluationBackend):
                 async with self._gate:
                     return await self.inner.acompletion(messages, **chat_config)
             except Exception as e:
-                # Check if adapter has custom retry logic
-                adapter_decision = None
-                if hasattr(self.inner, 'is_retryable_error'):
-                    adapter_decision = self.inner.is_retryable_error(e)
-
-                # If adapter returned a decision (True/False), use it
-                # If adapter returned None, use default logic
-                should_retry = adapter_decision if adapter_decision is not None else _is_retryable(e, self.policy.retryable_status_codes)
-
-                if not should_retry:
+                # The adapter may decide (True/False); None defers to the default policy.
+                hook = getattr(self.inner, "is_retryable_error", None)
+                decision = hook(e) if hook else None
+                if not (decision if decision is not None else _is_retryable(e)):
                     raise
                 attempt += 1
                 if attempt > self.policy.max_retries:
                     raise
-                retry_after = _get_retry_after_seconds(e)
-                backoff = self._compute_backoff(attempt, retry_after)
-                await asyncio.sleep(backoff)
+                await asyncio.sleep(self._compute_backoff(attempt, _get_retry_after_seconds(e)))
 
     def _compute_backoff(self, attempt: int, retry_after: Optional[float]) -> float:
+        p = self.policy
         if retry_after is not None:
-            return max(self.policy.min_backoff, min(self.policy.max_backoff, retry_after))
-        base = min(self.policy.max_backoff, self.policy.min_backoff * (self.policy.backoff_multiplier ** (attempt - 1)))
-        jitter = base * self.policy.jitter_frac * random.random()
-        return base + jitter
+            return max(p.min_backoff, min(p.max_backoff, retry_after))
+        base = min(p.max_backoff, p.min_backoff * 2.0 ** (attempt - 1))
+        return base * (1 + 0.25 * random.random())

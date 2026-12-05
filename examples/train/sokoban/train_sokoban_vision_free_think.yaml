@@ -12,9 +12,7 @@
 # 96 mid-episode. So the concat episode costs
 #     5 x 2048  +  4 x 96   =  10624 tokens of response region
 # against the 11264 configured, with the system prompt (370) and first observation in the
-# 1000-token prompt region. Total window ~12.3k. The four-figure observation size older
-# runs saw in the budget warning was never measured -- it was `default_env_response`,
-# derived from the response region, standing in for a number no config had set.
+# 1000-token prompt region. Total window ~12.3k.
 #
 # ★ `response_length_per_turn` alone is not enough, which is why `thinking_token_budget`
 # is set below. It IS enforced -- measured on 256 validation episodes, 0 rollouts exceeded

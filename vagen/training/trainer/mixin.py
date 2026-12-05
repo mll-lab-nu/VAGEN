@@ -32,7 +32,6 @@ import math
 import os
 import shutil
 
-import numpy as np
 import torch
 from verl import DataProto
 from verl.utils.debug import marked_timer
@@ -149,8 +148,7 @@ class VagenLogicMixin:
         downstream check that would notice.
 
         Which estimators are safe is read from the registry the estimators populate
-        themselves (``custom_advantage/registry.py``), not from a list kept here, so a
-        new estimator cannot be forgotten in one place and remembered in the other.
+        themselves (``vagen/algorithms/_common/registry.py``), not from a list kept here.
         """
         from vagen.algorithms import TRAJECTORY_ESTIMATORS, spans_rows
 
@@ -171,17 +169,8 @@ class VagenLogicMixin:
     def _vagen_check_estimator_has_its_critic(self) -> None:
         """Refuse a value-based estimator when no critic will be built.
 
-        ★ Also a config error, and also silent. verl builds a critic when
-        ``critic.enable`` is set; when it is *unset* it falls back to
-        ``adv_estimator == "gae"`` -- the literal string. Every estimator in this repo
-        fails that test, so an unset flag disables the critic, ``values`` reads as zeros,
-        and GAE degenerates into a whitened discounted reward sum. The run starts, uses
-        half the memory, trains faster, and the only evidence is a driver warning saying
-        "Disabled critic as algorithm.adv_estimator != gae" -- which is true of the string
-        and false of the algorithm.
-
-        The exposure grew when the PPO scripts moved off the name ``gae``: before, the
-        fallback happened to do the right thing.
+        Silent otherwise: verl infers a critic only for the literal name ``"gae"``. See
+        ``registry.needs_critic``.
         """
         from vagen.algorithms import needs_critic
 
@@ -201,23 +190,8 @@ class VagenLogicMixin:
         )
 
     def _vagen_check_estimator_is_undiscounted(self) -> None:
-        """Refuse a two-clock estimator when ``gamma != 1``.
-
-        ★ A two-clock estimator runs one recursion per token and switches lambda at turn
-        boundaries, so a single turn is discounted twice over by two different clocks:
-        the turn level pays one ``gamma`` to cross it, the token level pays
-        ``gamma ** (tokens in the turn)``. They agree only at ``gamma == 1``.
-
-        The size of the disagreement is set by how much the model wrote, not by anything
-        in the config: at ``gamma = 0.99`` a 200-token turn is over-weighted 7.5x and a
-        500-token turn 152x, so the effective horizon becomes a function of the policy's
-        verbosity -- which the policy changes as it trains. Measured relative error
-        against an exact policy gradient on a tabular multi-turn MDP: 0.11% at 0.999,
-        1.06% at 0.99, 4.9% at 0.95.
-
-        ``gamma`` defaults to something reasonable and every curve keeps its shape, so
-        this has to be refused at startup or it is never noticed.
-        """
+        """Refuse a two-clock estimator when ``gamma != 1``; see
+        ``registry.requires_undiscounted`` for why the pairing is silently wrong."""
         from vagen.algorithms import requires_undiscounted
 
         estimator = self.config.algorithm.adv_estimator
@@ -315,21 +289,8 @@ class VagenLogicMixin:
         """Make the row count divisible by everything that is about to divide it.
 
         ``DataProto.split`` asserts ``batch_size[0] % mini_batch_size == 0``. Under concat
-        an episode is one row and the count is whatever ``train_batch_size * rollout.n``
-        says, so it always divides; under no_concat an episode becomes a *variable* number
-        of rows and the count is whatever the rollouts happened to produce. That only
-        divides by luck, and the luck runs out once the batch is small -- 32 prompts x 4
-        rollouts produced 76 rows against a mini batch of 16 and the step died on
-        ``AssertionError: 76 % 16 != 0``.
-
-        Padding existed only inside ``_vagen_filter``, so it never ran with the filter off,
-        and it aligned to the DP world size only -- neither constraint being the one that
-        failed.
-
-        The filler rows are copies of row 0 with every loss-bearing tensor zeroed, so they
-        occupy split slots without contributing gradient. Repeating a real row *unmasked*
-        -- which is what ``pad_dataproto_to_divisor`` does -- would quietly weight that
-        episode more heavily than the others.
+        the row count is ``train_batch_size * rollout.n`` and always divides; when a harness
+        splits episodes across rows it is whatever the rollouts produced.
         """
         b = getattr(batch, "batch", None)
         if b is None or "response_mask" not in b.keys():
@@ -342,21 +303,16 @@ class VagenLogicMixin:
         actor_mini = (arr.get("actor", None) or {}).get("ppo_mini_batch_size", 0)
         critic_cfg = self.config.get("critic", None) or {}
         critic_mini = critic_cfg.get("ppo_mini_batch_size", 0) if critic_cfg.get("enable", False) else 0
-        # ★ Both mini batches are counted in *prompts*; verl multiplies them by rollout.n
-        # to get rows (ray_trainer.py: `ppo_mini_batch_size * rollout.n`) and then divides
-        # by the DP size. Padding against the unscaled number looks right, divides evenly
-        # at the driver, and still leaves each worker's shard indivisible -- which is how
-        # the first version of this passed its own arithmetic and the run still died.
+        # Mini batches are counted in prompts; verl multiplies them by rollout.n to get rows.
         rollout_n = (arr.get("rollout", None) or {}).get("n", 1) or 1
         multiple = row_multiple_required(
             self.actor_rollout_wg.world_size, actor_mini * rollout_n, critic_mini * rollout_n
         )
 
-        extra = pad_to_multiple(n, multiple)
+        padded = self._vagen_pad_to_multiple(batch, multiple)
+        extra = len(padded) - n
         if not extra:
             return batch
-
-        padded = self._vagen_pad_to_multiple(batch, multiple)
         print(f"[vagen] split-pad: {n} -> {n + extra} rows for multiple {multiple} "
               f"(dp={self.actor_rollout_wg.world_size}, actor_mini={actor_mini}, critic_mini={critic_mini})")
         self.metrics["custom_metrics/train/split_pad_rows"] = float(extra)
@@ -365,12 +321,12 @@ class VagenLogicMixin:
     def _vagen_pad_to_multiple(self, batch, multiple: int):
         """Pad the row count to a multiple of ``multiple`` with rows that carry no gradient.
 
-        The filler is a copy of row 0 with every loss-bearing tensor zeroed, so it occupies
-        a split slot and contributes nothing. verl's ``pad_dataproto_to_divisor`` repeats
-        real rows *unmasked* instead, which weights those episodes twice.
+        The filler is a copy of row 0 with every loss-bearing tensor zeroed. verl's
+        ``pad_dataproto_to_divisor`` repeats real rows *unmasked* instead, which runs after
+        advantage here and so would weight those episodes twice.
         """
         n = len(batch.batch["attention_mask"])
-        extra = (-n) % max(1, int(multiple))
+        extra = pad_to_multiple(n, max(1, int(multiple)))
         if not extra:
             return batch
         filler = batch.select_idxs([0] * extra)
@@ -382,9 +338,8 @@ class VagenLogicMixin:
     def _vagen_write_value_mask(self, batch):
         """Tell the critic which positions carry return supervision.
 
-        Only for estimators that emit sentinel returns. ``needs_value_mask`` reads the
-        registry the estimators themselves populate, so it cannot drift from the set of
-        estimators that actually emit sentinels (see custom_advantage/registry.py).
+        Only for estimators that emit sentinel returns, as declared in
+        ``vagen/algorithms/_common/registry.py``.
 
         ★ A fallback, not the main path. An estimator built on ``AdvantageOutputs``
         states its own ``value_mask`` and has already written it here -- that is one
@@ -408,24 +363,17 @@ class VagenLogicMixin:
     def _vagen_rescope_row_metrics_to_episodes(self) -> None:
         """Report episode-level quantities per episode, not per row.
 
-        In concat an episode is one row and the two agree. In no_concat and compact an
-        episode becomes several rows, and an episode's reward divided over them reads as
-        ``episode_reward / rows_per_episode`` -- so the headline training reward is low by
-        the split factor, and only for the harnesses that split.
-
-        On the 2026-08-12 sweep this inverted the ranking outright. The concat arms matched
-        validation (0.571 vs 0.573, 0.843 vs 0.823) while compact read 0.539 against 0.776
-        and no_concat read 0.375 against 0.918 -- each low by exactly its rows-per-episode
-        factor. By the row metric no_concat was the worst arm; by episode it was the best.
+        In concat an episode is one row and the two agree. When a harness splits an episode
+        over several rows, the row mean reads ``episode_reward / rows_per_episode`` (see
+        ``metrics/episode/episode.py``).
 
         Only ``critic/score`` is rescoped, because ``episode_score`` recomputes exactly that
         quantity per episode. ``critic/rewards`` differs from it by the KL penalty and has
         no episode-grouped counterpart yet, so it is left alone rather than rescaled by a
         factor that would only be a guess.
 
-        The row-scoped values are kept under ``.../by_row`` rather than dropped: they are
-        what verl computed, and a number that changes meaning without changing name is how
-        this went unnoticed for a whole sweep.
+        The row-scoped values are kept under ``.../by_row``: they are what verl computed,
+        and a number should not change meaning without changing name.
         """
         episode = self.metrics.get("custom_metrics/train/episode_score/mean")
         if episode is None:
@@ -454,12 +402,6 @@ class VagenLogicMixin:
         if self.config.trainer.balance_batch:
             before = len(batch.batch["attention_mask"])
             divisor = self.actor_rollout_wg.world_size
-            # ★ Neutralised filler, not `pad_dataproto_to_divisor`. That repeats real rows
-            # verbatim, and this runs *after* advantage -- so up to world_size-1 real rows
-            # would carry their advantages and response_mask twice: double gradient weight
-            # and double weight in critic/score, for whichever episodes happen to sit at
-            # the front of the batch. `_vagen_pad_rows_for_split`'s own docstring says so
-            # thirty lines up; this call site was the one that had not caught up.
             batch = self._vagen_pad_to_multiple(batch, divisor)
             print(f"[vagen] filter: padded {before} -> {len(batch.batch['attention_mask'])} "
                   f"for {divisor} dp workers")
@@ -508,6 +450,12 @@ class VagenLogicMixin:
             ray.get(done)  # re-raises if the write failed
             self._vagen_image_futures = rest
 
+    def _vagen_flush_val_logger(self) -> None:
+        """Drain the off-thread episode-table logger, if validation created one."""
+        logger_ = getattr(self, "_vagen_val_logger", None)
+        if logger_ is not None:
+            logger_.flush()
+
     def _vagen_flush_images(self) -> None:
         """Drain pending writes. Called before a checkpoint save, which may delete the
         directory an in-flight write is still targeting."""
@@ -536,13 +484,9 @@ class VagenLogicMixin:
 
     def _vagen_ckpt_dir_for_step(self) -> str:
         """Where verl writes this step's checkpoint (ray_trainer.py:978)."""
-        import os
-
         return os.path.join(self.config.trainer.default_local_dir, f"global_step_{self.global_steps}")
 
     def _vagen_ckpt_exists_for_step(self) -> bool:
-        import os
-
         return os.path.isdir(self._vagen_ckpt_dir_for_step())
 
     def _vagen_split_metric_names(self, metrics: dict) -> dict:
@@ -776,12 +720,8 @@ class VagenV0Mixin(VagenLogicMixin):
     def _fit_collect_metrics(self, *args, **kwargs):
         """Rescope after verl has computed its data metrics, not before.
 
-        ``critic/score/*`` is produced by ``compute_data_metrics`` inside this hook, which
-        runs several hooks *after* ``_fit_compute_advantage``. Rescoping from the earlier
-        hook -- where the custom metrics are collected -- meant the key did not exist yet,
-        the rescope took its "leave verl's numbers alone" branch every step, and the fix
-        was inert. Caught by a live no_concat run reporting
-        ``episode_score/mean 0.456`` beside ``critic/score/mean 0.027``.
+        ``critic/score/*`` is produced by ``compute_data_metrics`` inside this hook, several
+        hooks after ``_fit_compute_advantage``, so it does not exist any earlier.
         """
         out = super()._fit_collect_metrics(*args, **kwargs)
         self._vagen_rescope_row_metrics_to_episodes()
@@ -818,18 +758,11 @@ class VagenV0Mixin(VagenLogicMixin):
             batch, columns, timing_raw, rollout_data_dir
         )
 
-    #: What the episode log needs from a validation batch. Named here rather than in
-    #: verl: these are our columns, produced by our agent loop and our validation merge,
-    #: and adding one should not touch the dependency. Eight separate upstream commits
-    #: went into this list before it moved.
+    #: What the episode log needs from a validation batch; ours, so named here, not in verl.
     #
-    # ``turn_idx`` and ``conversation_id`` are deliberately absent. They identify a *row*,
-    # and the validation merge folds an episode's rows into one -- so an episode has many
-    # of each and no single value, and the merge drops them. Requesting them anyway made
-    # the diagnostic report "turn_idx=0/256 conversation_id=0/256" every validation, which
-    # reads as a failure and is not one: the per-turn structure is inside ``conversations``,
-    # which is 256/256. Where they still identify one thing is the training path, and that
-    # does not come through here.
+    # ``turn_idx`` and ``conversation_id`` are deliberately absent: they identify a *row*,
+    # and the validation merge folds an episode's rows into one (per-turn structure lives
+    # in ``conversations``).
     val_log_columns = (
         "image_data",        # the frames the model was shown
         "episode_id",        # identity: episode > conversation > turn
@@ -854,9 +787,7 @@ class VagenV0Mixin(VagenLogicMixin):
         nothing logged.
         """
         out = super()._fit_validate(*args, **kwargs)
-        logger_ = getattr(self, "_vagen_val_logger", None)
-        if logger_ is not None:
-            logger_.flush()
+        self._vagen_flush_val_logger()
         self._vagen_maybe_save_best_actor()
         return out
 
@@ -877,10 +808,8 @@ class VagenV0Mixin(VagenLogicMixin):
             return
         extras = extras or {}
         images = extras.get("image_data")
-        # Each checked on its own. `a or b` picks a list of Nones over a good list,
-        # because a non-empty list is truthy whatever is in it -- which sent this down
-        # the fallback path and logged verl's flat table instead of the episode one.
         print(f"[vagen] val episodes <- {describe_columns(extras, len(outputs))}")
+        # Each checked on its own: a list of Nones is truthy, so `a or b` would pick it.
         has_id = any(v is not None for v in (extras.get("episode_id") or []))
         has_group = any(v is not None for v in (extras.get("group_idx") or []))
         if not (has_id or has_group):

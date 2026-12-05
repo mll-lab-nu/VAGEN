@@ -21,11 +21,8 @@ from vagen.evaluation.model_name import model_name
 from vagen.evaluation.runner import NORMAL_FINISH_REASONS, run_eval_parallel
 from vagen.evaluation.seeding import generate_seeds_for_spec
 from vagen.evaluation.summary import write_rollouts_summary_from_dump
-#: There is no default config, and there never was one: this pointed at
-#: `vagen/evaluation/conf/evaluate.yaml`, a directory that has never existed in the repo, so
-#: `python -m vagen.evaluation` with no --config raised FileNotFoundError on a path
-#: the user had no way to recognise as fictional. A config names the environments to run;
-#: there is nothing sensible to guess.
+
+#: Where the shipped configs live; there is no default config to fall back on.
 _EXAMPLE_CONFIGS_DIR = "examples/evaluate"
 
 # experiment.dump_dir: ${fileroot}/rollouts/<env>/${model_name:${backends.openrouter.model}}
@@ -50,33 +47,23 @@ class EnvSpec:
     seed: List[int] = field(default_factory=lambda: [0])
     seed_list: Optional[List[int]] = None
     max_turns: Optional[int] = None
-    # ★ The context policy, by name, exactly as training spells it in trainer.harness:
-    # concat | no_concat | compact. This replaces `concat_multi_turn`, a bool that could
-    # express concat and approximately no_concat and could not express compaction at all.
-    # Training deleted that bool rather than deprecating it so a stale override would be
-    # rejected instead of quietly outvoting the harness; eval was the one place it lived on.
+    #: Context policy, as training's trainer.harness: concat | no_concat | compact, or any
+    #: registered name or import path of a BaseHarness subclass.
     harness: str = "concat"
-    # Optional, and off by default: evaluation builds no training row, so there is no
-    # region a conversation has to fit. Set response_length_per_turn to bound a turn the
-    # same way training does -- it becomes the API call's max_tokens -- and the rest
-    # follows from it.
+    #: One generation's cap; becomes the API call's max_tokens.
     response_length_per_turn: Optional[int] = None
-    #: The response region a conversation must fit, as data.max_response_length is
-    #: in training. Optional: unset, there is no accounting, which is what a closed
-    #: API wants. Set it and compaction and the room checks work as they do in
-    #: training. Do NOT expect response_length_per_turn * max_turns to stand in for
-    #: it -- observations land in the same region.
+    #: The response region a conversation must fit, as data.max_response_length in
+    #: training. Unset, there is no accounting. Not per_turn * max_turns: observations
+    #: share the region.
     max_response_length: Optional[int] = None
     max_env_response_per_turn: Optional[int] = None
     compact_budget: Optional[int] = None
     compact_summary_budget: Optional[int] = None
-    #: Only used when sizes have to be estimated (no tokenizer). It feeds the compaction
-    #: trigger as well as the overflow guard -- see chat_client.DEFAULT_TOKENS_PER_IMAGE.
+    #: What one frame costs when no processor can price it; feeds the compaction trigger
+    #: too (see client.DEFAULT_TOKENS_PER_IMAGE).
     tokens_per_image: Optional[int] = None
-    #: A HuggingFace tokenizer id or path. Given one, text sizes are exact instead of
-    #: estimated at 4 characters a token, which is what the compaction trigger runs on.
-    #: Images are still estimated -- a tokenizer cannot price a frame; that is
-    #: tokens_per_image's job. Leave unset for a closed API, where there is nothing to load.
+    #: HuggingFace id or path to load the processor/tokenizer that sizes messages from.
+    #: Defaults to the backend model; if neither loads, sizes are estimated.
     tokenizer: Optional[str] = None
 
 
@@ -127,11 +114,7 @@ def _parse_env_specs(cfg: Dict[str, Any]) -> List[EnvSpec]:
     for item in envs_cfg:
         if not isinstance(item, dict):
             raise TypeError("Each env spec must be a mapping")
-        # ★ Refuse a key nobody reads. This function copies a fixed list out of each env
-        # entry and used to drop everything else without a word, so a `harness: compact`
-        # in an eval config was accepted, ignored, and ran concat -- and a misspelled key
-        # looked exactly like a working one. The failure it replaces is silent and the
-        # error is cheap.
+        # A key nobody reads is a typo or a moved setting; silently dropping it is worse.
         unknown = set(item) - _ENV_SPEC_KEYS
         if unknown:
             raise ValueError(
@@ -202,15 +185,9 @@ _RESUME_MODES = {"off", "skip_completed", "force_rerun"}
 def _resume_mode(value) -> str:
     """Normalise `resume:`, and refuse a value nothing understands.
 
-    ★ YAML parses a bare ``off`` as the boolean False, so ``resume: off`` used to
-    stringify to ``"False"``, match none of the ``== "off"`` guards, and quietly do the
-    opposite of what it said -- error rollouts were purged on a run that asked for nothing
-    to be touched. Both spellings are accepted now, and anything else is an error rather
-    than a silent fallthrough to whichever branch happens to be last.
+    YAML parses a bare ``off`` as False, so the boolean is accepted as "off".
     """
     if value is None:
-        # `resume:` with nothing after it, or `run.resume=` on the CLI. Previously this
-        # fell through to force_rerun behaviour rather than stopping the run.
         return "skip_completed"
     if isinstance(value, bool):
         return "off" if value is False else "skip_completed"
@@ -224,25 +201,24 @@ def _resume_mode(value) -> str:
     )
 
 
-def _purge_error_rollouts(dump_dir: Optional[str], resume_mode: str, *, tags: set) -> None:
-    """
-    Remove previous error rollouts so reruns start clean.
-    Only invoked when resume mode keeps completed runs.
+def _finish_reason(metrics: Dict[str, Any]) -> Optional[str]:
+    """The recorded ending; very old rollouts without one count as done if they succeeded."""
+    reason = metrics.get("finish_reason")
+    if not reason and metrics.get("terminated") and metrics.get("success"):
+        return "done"
+    return reason
 
-    ``tags`` is required rather than defaulting to None: unscoped means "every tag in the
-    directory", and navigation puts three tags in one dump dir, so a caller that forgets it
-    discards results nobody asked to rerun.
-    """
-    if resume_mode == "off" or not dump_dir:
-        return
-    if not os.path.isdir(dump_dir):
-        return
 
-    success_reasons = set(NORMAL_FINISH_REASONS)
+def _purge_error_rollouts(dump_dir: Optional[str], *, tags: set) -> None:
+    """Remove previous error rollouts of ``tags`` so reruns start clean.
+
+    ``tags`` is required: one dump dir can hold several tags (navigation has three), and
+    an unscoped purge would discard results nobody asked to rerun.
+    """
+    if not dump_dir or not os.path.isdir(dump_dir):
+        return
     for tag_entry in os.scandir(dump_dir):
-        if not tag_entry.is_dir() or not tag_entry.name.startswith("tag_"):
-            continue
-        if tags is not None and tag_entry.name not in tags:
+        if not tag_entry.is_dir() or tag_entry.name not in tags:
             continue
         for rollout_entry in os.scandir(tag_entry.path):
             if not rollout_entry.is_dir():
@@ -261,14 +237,7 @@ def _purge_error_rollouts(dump_dir: Optional[str], resume_mode: str, *, tags: se
             except Exception:
                 continue
 
-            finish_reason = metrics.get("finish_reason")
-            if not finish_reason:
-                terminated = bool(metrics.get("terminated"))
-                success = bool(metrics.get("success"))
-                if terminated and success:
-                    finish_reason = "done"
-
-            if finish_reason in success_reasons:
+            if _finish_reason(metrics) in NORMAL_FINISH_REASONS:
                 continue
 
             try:
@@ -280,24 +249,14 @@ def _purge_error_rollouts(dump_dir: Optional[str], resume_mode: str, *, tags: se
 
 def _refresh_tag_summaries(dump_dir: Optional[str], *, model: Optional[str] = None,
                            tags: set) -> None:
-    """Recompute each tag's summary.json for ``model``, after error rollouts were purged.
-
-    ``tags`` is required rather than defaulting to None: unscoped means "every tag in the
-    directory", which for this function is the destructive reading -- see below.
-    """
+    """Recompute each tag's summary.json for ``model``, after error rollouts were purged."""
     if not dump_dir or not os.path.isdir(dump_dir):
         return
     for tag_entry in os.scandir(dump_dir):
-        if not tag_entry.is_dir() or not tag_entry.name.startswith("tag_"):
+        if not tag_entry.is_dir() or tag_entry.name not in tags:
             continue
-        if tag_entry.name not in tags:
-            continue
-        # ★ This runs at startup, BEFORE any of this run's rollouts exist, and the summary
-        # is filtered to `model`. So evaluating checkpoint B into the directory checkpoint A
-        # used rewrites A's summary.json as `n_episodes: 0, success_rate: 0.0` -- and the
-        # per-tag rewrite that would have fixed it only happens if B's run reaches the end.
-        # A bad api_key or a Ctrl-C then leaves A's results replaced by a zero. Keep the old
-        # file unless the new one actually has episodes behind it.
+        # This runs before any of this run's rollouts exist, filtered to `model`: keep
+        # another model's summary rather than zeroing it if this one has nothing yet.
         summary_path = os.path.join(tag_entry.path, "summary.json")
         previous: Optional[bytes] = None
         if os.path.isfile(summary_path):
@@ -307,10 +266,7 @@ def _refresh_tag_summaries(dump_dir: Optional[str], *, model: Optional[str] = No
             except OSError:
                 previous = None
         try:
-            # model=... so a dump directory holding two checkpoints does not get a summary
-            # averaged across both. Without it, a resume that skips every job (because the
-            # run is already complete) republishes the blended number and the per-tag
-            # rewrite below never runs, since `results` is empty.
+            # model=...: one dump directory can hold several checkpoints' rollouts.
             outp = write_rollouts_summary_from_dump(dump_dir=tag_entry.path,
                                                     filename="summary.json", model=model)
             if previous is not None and _summary_is_empty(outp):
@@ -362,66 +318,36 @@ def _collect_completed_runs(
             except Exception:
                 continue
 
-            finish_reason = metrics.get("finish_reason")
-            if not finish_reason:
-                terminated = bool(metrics.get("terminated"))
-                success = bool(metrics.get("success"))
-                if terminated and success:
-                    finish_reason = "done"
-
-            if finish_reason not in NORMAL_FINISH_REASONS:
+            if _finish_reason(metrics) not in NORMAL_FINISH_REASONS:
                 continue
-
-            meta_path = os.path.join(rollout_entry.path, "meta.json")
-            meta_payload: Optional[Dict[str, Any]] = None
-            if os.path.isfile(meta_path):
-                try:
-                    with open(meta_path, "r", encoding="utf-8") as f:
-                        meta_payload = json.load(f)
-                except Exception:
-                    meta_payload = None
-
-            env_name = (meta_payload or {}).get("env_name") or metrics.get("env_name")
-            seed = (meta_payload or {}).get("seed") or metrics.get("seed")
-            tag_id = (meta_payload or {}).get("tag_id") or metrics.get("tag_id")
-            if env_name is None or seed is None or tag_id is None:
-                continue
-            try:
-                # Keep tag_id as original type (int or str)
-                if not isinstance(tag_id, (int, str)):
-                    tag_id = str(tag_id)
-                key = (str(env_name), int(seed), tag_id, str(metrics.get("model") or ""))
-            except (TypeError, ValueError):
-                continue
-            completed[key] = "done"
+            key = _resume_key(metrics, metrics.get("model"))
+            if key is not None:
+                completed[key] = "done"
     return completed
 
 
-def _job_resume_key(data: Dict[str, Any]) -> Optional[Tuple]:
-    """★ The model is part of the key. Without it, evaluating a second checkpoint into a
-    dump directory the first one used skipped every episode and reprinted the first
-    model's success_rate under the second model's name -- exit 0, nothing in the output
-    saying so. A rollout produced by a different model answers a different question."""
-    env_name = data.get("env_name")
-    seed = data.get("seed")
-    tag_id = data.get("tag_id")
+def _resume_key(record: Dict[str, Any], model: Optional[str]) -> Optional[Tuple]:
+    """``(env_name, seed, tag_id, model)``. The model is part of it: another checkpoint's
+    rollout answers a different question and must not be skipped as done."""
+    env_name, seed, tag_id = record.get("env_name"), record.get("seed"), record.get("tag_id")
     if env_name is None or seed is None or tag_id is None:
         return None
+    if not isinstance(tag_id, (int, str)):
+        tag_id = str(tag_id)
     try:
-        # Keep tag_id as original type (int or str)
-        if not isinstance(tag_id, (int, str)):
-            tag_id = str(tag_id)
-        return (str(env_name), int(seed), tag_id, str(data.get("resume_model") or ""))
+        return (str(env_name), int(seed), tag_id, str(model or ""))
     except (TypeError, ValueError):
         return None
 
+
+def _job_resume_key(data: Dict[str, Any]) -> Optional[Tuple]:
+    return _resume_key(data, data.get("resume_model"))
 
 
 
 def _expand_jobs(
     env_specs: List[EnvSpec],
     base_seed: int,
-    base_dir: str,
     default_max_turns: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     jobs: List[Dict[str, Any]] = []
@@ -534,32 +460,23 @@ def _load_config(cfg_path: str, overrides: List[str]) -> DictConfig:
     cfg: DictConfig = OmegaConf.load(cfg_path)  # type: ignore
     cfg = _resolve_defaults(cfg_path, cfg)
     if overrides:
-        # ★ Applied one at a time with OmegaConf.update, not merged from a dotlist.
-        # `from_dotlist` turns `envs.0.n_envs=1` into a DICT keyed "0", and merging that
-        # onto a list raises `Cannot merge DictConfig with ListConfig` -- so no override
-        # could reach an element of `envs`, which is where every per-environment setting
-        # lives. `update` understands the index.
+        # One at a time with OmegaConf.update: a merged dotlist turns `envs.0.x` into a
+        # dict keyed "0", which cannot merge onto the `envs` list.
         for item in overrides:
             if "=" not in item:
                 raise ValueError(f"override {item!r} is not key=value")
             key, _, raw = item.partition("=")
-            # Parsed as YAML so lists, ints and booleans arrive as themselves rather than
-            # as strings: `envs.0.seed=[1,60,1]` has to be a list.
+            # Parsed as YAML so `envs.0.seed=[1,60,1]` arrives as a list.
             try:
                 value = yaml.safe_load(raw)
             except yaml.YAMLError as exc:
                 raise ValueError(f"override {item!r}: {raw!r} is not valid YAML") from exc
-            # ★ A YAML timestamp is not a config value. `2024-12-01` loads as a date, which
-            # OmegaConf refuses as an unsupported type -- and API version strings look
-            # exactly like that. Dates have no other use here.
+            # OmegaConf rejects dates, and API version strings like 2024-12-01 parse as one.
             if isinstance(value, (datetime.date, datetime.datetime)):
                 value = raw
             key = key.strip()
-            # ★ A key that does not already exist is almost always a typo, and OmegaConf
-            # would create it: `run.backendd=vllm` and `experiment.dumpdir=/tmp/x` were
-            # both accepted in silence, the run went ahead with the real setting, and it
-            # exited 0. Only `envs[]` entries were validated. Hydra's own convention for
-            # deliberately adding a key is a `+` prefix, so use that here too.
+            # A key not already in the config is almost always a typo; as in Hydra, a `+`
+            # prefix adds one deliberately.
             if key.startswith("+"):
                 key = key[1:]
             elif _may_be_absent(key):
@@ -577,11 +494,8 @@ def _load_config(cfg_path: str, overrides: List[str]) -> DictConfig:
 #: Distinct from None, which is a legitimate value for several keys (backends.*.base_url).
 _ABSENT = object()
 
-#: `envs.<i>.<field>` for a field EnvSpec defines but the yaml leaves at its default. Most
-#: env entries do not spell out `harness`, and `envs.0.harness=no_concat` is the documented
-#: way to evaluate a checkpoint under another context policy -- rejecting it for being
-#: absent would refuse the override this validation is least entitled to refuse. A wrong
-#: field name here is still caught, by _parse_env_specs, with a better message.
+#: `envs.<i>.<field>` for an EnvSpec field the yaml leaves at its default (e.g.
+#: `envs.0.harness=no_concat`); a wrong field name is caught by _parse_env_specs.
 _ENV_OVERRIDE = re.compile(r"^envs\.\d+\.(?P<field>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>\..*)?$")
 
 
@@ -604,9 +518,7 @@ def _did_you_mean(cfg: DictConfig, key: str) -> str:
     parent, _, leaf = key.rpartition(".")
     m = _ENV_OVERRIDE.match(key)
     if m and not m.group("rest"):
-        # The yaml only spells out the env fields it changes, so its own keys are a worse
-        # suggestion list than the dataclass's: `envs.0.harnes` should point at `harness`
-        # whether or not this config happens to set it.
+        # Suggest from the dataclass: the yaml spells out only the fields it changes.
         candidates = sorted(_ENV_SPEC_KEYS)
     else:
         node = OmegaConf.select(cfg, parent, default=None) if parent else cfg
@@ -646,13 +558,10 @@ def main() -> None:
     resume_mode = _resume_mode(run_cfg.get("resume", "skip_completed"))
     live_summary = bool(run_cfg.get("live_summary", False))
     max_concurrent = int(run_cfg.get("max_concurrent_jobs", 4))
-    base_seed = int(run_cfg.get("base_seed", run_cfg.get("start_seed", 0)))
+    base_seed = int(run_cfg.get("base_seed", 0))
 
     backends_cfg: Dict[str, Any] = cfg.get("backends", {}) or {}
     if backend not in backends_cfg:
-        # A bare KeyError here names the string and nothing else, and the two most likely
-        # causes -- a typo, and a backend the README lists but eval_default.yaml does not
-        # define -- both look identical from the traceback.
         raise ValueError(
             f"run.backend={backend!r} has no entry under `backends:`. Configured: "
             f"{sorted(backends_cfg)}. Add a `backends.{backend}:` block, or pick one of those."
@@ -664,21 +573,15 @@ def main() -> None:
 
     env_specs = _parse_env_specs(cfg)
     default_max_turns = (cfg.get("experiment") or {}).get("default_max_turns")
-    jobs = _expand_jobs(env_specs, base_seed, base_dir, default_max_turns)
+    jobs = _expand_jobs(env_specs, base_seed, default_max_turns)
     print(f"Prepared {len(jobs)} jobs from {len(env_specs)} environment specs.")
 
     dump_dir = _resolve_dump_dir(cfg, base_dir)
+    tags = {f"tag_{j['data'].get('tag_id')}" for j in jobs}
     if resume_mode == "force_rerun" and dump_dir and os.path.isdir(dump_dir):
-        # ★ Clear the old rollouts, or they are summarised alongside the new ones. Nothing
-        # keys a rollout directory to a seed -- they are {timestamp}-{uuid8} -- and
-        # write_rollouts_summary_from_dump scans every directory holding a metrics.json.
-        # Measured: a 2-episode force_rerun reported n_episodes=4 with seeds [1,1,2,2] and
-        # a success_rate averaged over both runs, indistinguishable from a clean one.
-        # ★ Only the tags this run will write. Clearing every `tag_*` destroys the
-        # completed rollouts of tags that are merely configured elsewhere -- navigation
-        # puts three in one dump dir, so re-running a trimmed config wiped the other two.
-        wanted = {f"tag_{j['data'].get('tag_id')}" for j in jobs}
-        for tag in sorted(wanted):
+        # Clear old rollouts, or the summary scans them alongside the new ones -- but only
+        # this run's tags, since one dump dir can hold several.
+        for tag in sorted(tags):
             path = os.path.join(dump_dir, tag)
             if os.path.isdir(path):
                 logger.info("force_rerun: clearing previous rollouts under %s", path)
@@ -688,17 +591,10 @@ def main() -> None:
                     logger.warning("could not clear %s: %s", path, exc)
     if resume_mode != "off":
         logger.info("Resume mode=%s; pruning error rollouts under %s", resume_mode, dump_dir)
-        # Scoped to this run's tags, like the force_rerun clearing above: navigation puts
-        # three tags in one dump dir, and purging a tag this run does not touch discards
-        # results nobody asked to rerun.
-        _purge_error_rollouts(dump_dir, resume_mode,
-                              tags={f"tag_{j['data'].get('tag_id')}" for j in jobs})
-        _refresh_tag_summaries(dump_dir, model=model,
-                               tags={f"tag_{j['data'].get('tag_id')}" for j in jobs})
+        _purge_error_rollouts(dump_dir, tags=tags)
+        _refresh_tag_summaries(dump_dir, model=model, tags=tags)
 
     completed_index: Dict[Tuple[str, int, Union[int, str], str], str] = {}
-    # ★ Resume compares the model too. See metrics.json's "model": a rollout produced by a
-    # different checkpoint answers a different question, and reusing it is silent.
     if resume_mode == "skip_completed":
         completed_index = _collect_completed_runs(dump_dir)
         logger.info("Resume: detected %d completed rollouts to skip", len(completed_index))
@@ -748,10 +644,7 @@ def main() -> None:
         if tag_id_val is not None:
             tag_info = f"(tag={tag_id_val})"
             tag_ids_seen.add(tag_id_val)
-        # `error_details` is what arun_episode's normal return path sets; `error` is what
-        # the runner's setup guard sets. Reading only the latter meant an episode that
-        # failed inside the loop was printed as an ordinary status line and never reached
-        # summary["error_details"].
+        # The setup guard sets `error`; an in-episode failure sets `error_details`.
         error_msg = r.get("error") or (r.get("error_details") or {}).get("error")
         if error_msg:
             print(f"{rid} ERROR: {error_msg} {tag_info}")
@@ -764,14 +657,8 @@ def main() -> None:
         else:
             print(rid, finish_reason, tag_info)
 
-    # ★ A config error hits every job identically, and per-job error handling then turns
-    # a loud crash into a clean-looking run: exit 0, n_episodes 0, and if the dump dir has
-    # prior rollouts the summary reprints THOSE numbers under this run's name. Say it, and
-    # exit non-zero.
-    # ★ Any total failure, not just one before the episode. A bad api_key, a wrong model
-    # id or an unreachable base_url fails INSIDE each episode -- finish_reason "error" --
-    # and used to exit 0 reporting success_rate 0.0, which is indistinguishable from a
-    # model that simply solved nothing.
+    # Every episode failing (bad api_key, model id, base_url, config) is not a score of
+    # zero: exit non-zero instead of publishing one.
     DEAD = {"setup_error", "error", "env_error", "empty_generation"}
     dead = [r for r in results if r.get("finish_reason") in DEAD]
     if dead and len(dead) == len(results):
@@ -780,8 +667,6 @@ def main() -> None:
             f"all {len(results)} episodes failed ({dead[0].get('finish_reason')}), so "
             f"nothing was evaluated -- this is not a score of zero. First failure: {first}"
         )
-
-    from vagen.evaluation.summary import write_rollouts_summary_from_dump
 
     # Sort tag_ids with str(x) as key to handle both int and str
     for tag_id in sorted(tag_ids_seen, key=str):

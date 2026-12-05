@@ -55,24 +55,12 @@ class ProviderError(RuntimeError):
 
 
 def _transport(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """Connection pool and retry budget, shared by both clients.
+    """Connection pool and SDK retry budget.
 
-    Two defaults are wrong for an evaluation that runs many episodes at once
-    against a hosted endpoint.
-
-    httpx keeps 20 connections alive, so asking for 256 concurrent requests still
-    sent them a few at a time -- measured 6 requests a second at 32 concurrent
-    where the latency implied 20. The pool is sized to the concurrency instead.
-
-    The SDK retries twice, which is not enough against a per-minute quota. A
-    quota is a queue, not a verdict: the request is fine and will be served
-    shortly. Measured against one deployment, two retries left 88% of calls
-    returning 429 and 27% of episodes recorded as failures with nothing wrong
-    with them; eight brought that to 1.8% without touching concurrency.
-
-    These retries sit under ThrottledAdapter's own (``max_retries`` in the backend
-    config), so the two multiply. The SDK's count therefore has its own key,
-    ``sdk_max_retries``, rather than sharing ``max_retries`` and squaring it.
+    httpx's default pool (20 keep-alive) serialises highly concurrent evaluation, and the
+    SDK's 2 retries are too few against a per-minute quota. SDK retries run inside each of
+    ThrottledAdapter's ``max_retries`` attempts, so they have their own key,
+    ``sdk_max_retries``.
     """
     pool = int(cfg.get("max_connections", os.getenv("LLM_MAX_CONNECTIONS", "1024")))
     return {
@@ -121,12 +109,7 @@ class OpenRouterAdapter(EvaluationBackend):
     served some other way is reached through a program that exposes it in this format.
     """
 
-    def __init__(
-        self,
-        client,
-        model: str,
-
-    ):
+    def __init__(self, client, model: str):
         self.client = client
         self.model = model
         #: Raw response of the most recent call, read by ChatClient for raw_responses.json.
@@ -191,9 +174,8 @@ class OpenRouterAdapter(EvaluationBackend):
             messages=messages,
             **self._request_kwargs(chat_config),
         )
-        # The whole response, verbatim, for the rollout dump (raw_responses.json). Reasoning
-        # models return their thinking OUTSIDE ``message.content`` (OpenRouter: ``message.reasoning``
-        # / ``reasoning_details``); returning only the content threw it away.
+        # Kept verbatim for raw_responses.json: reasoning models put their thinking outside
+        # ``message.content``.
         self.last_raw = _raw_dump(resp)
         raw = self.last_raw if isinstance(self.last_raw, dict) else {}
         if not resp.choices:
@@ -206,14 +188,8 @@ class OpenRouterAdapter(EvaluationBackend):
             raise ProviderError(self.last_raw, raw_choice.get("error"),
                                 f"{self.model} stopped with finish_reason=error")
         content = choice.message.content or ""
-        # `finish_reason` carries the only signal that separates "the model declined"
-        # from "the model was cut off". A reasoning model spends its output budget on
-        # hidden thinking before it writes anything, so a budget that is merely too
-        # small comes back as `length` with no content -- indistinguishable, once the
-        # reason is dropped, from a refusal or a content filter. A harness then re-asks
-        # against the same budget, which cannot help, and scores the episode as a
-        # failure. Measured on one reasoning model at high effort, that silently took
-        # out 29% of its rows.
+        # `length` with no content means hidden reasoning used the whole budget -- an
+        # error to raise the budget for, not a refusal to score as a failure.
         reason = getattr(choice, "finish_reason", None)
         if reason == "length" and not content.strip():
             raise OutputBudgetExceeded(

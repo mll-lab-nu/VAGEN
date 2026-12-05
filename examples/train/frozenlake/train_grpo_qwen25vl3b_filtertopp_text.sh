@@ -27,7 +27,6 @@ python3 -m vagen.training.main \
     data.val_files="[examples/train/frozenlake/test_frozenlake_text.yaml,examples/train/frozenlake/dev_frozenlake_text.yaml]" \
     ++trainer.best_actor_data_source=dev \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     algorithm.adv_estimator=grpo \
     trainer.harness=concat \
     data.train_batch_size=32 \

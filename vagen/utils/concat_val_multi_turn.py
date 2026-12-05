@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict, Counter
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import torch
@@ -13,9 +13,6 @@ from vagen.models import (
     ImagePlaceholderMismatch, count_placeholder_runs, image_token_ids,
     split_on_images, vision_sentinel_ids,
 )
-
-PAD_TOKEN_ID = 0
-
 
 logger = logging.getLogger(__name__)
 
@@ -95,24 +92,10 @@ def concat_val_multi_turn(
     group_arr = nt["group_idx"]
     traj_arr = nt["traj_idx"]
     turn_arr = nt.get("turn_idx", [0] * n)
-    # ★ What identifies a trajectory here: `episode_id` when the loop published one,
-    # falling back to `(group_idx, traj_idx)`. Same rule as `TrajectoryView.build`, and
-    # for the same reason -- that pair identifies a *rollout*, not an episode.
-    #
-    # On this path the two provably differ. `_validate` pads the generation batch to a
-    # multiple of the worker count by duplicating rows from the front; the duplicates run
-    # as genuinely separate episodes, and `_vagen_assign_indices` re-tiles traj_idx
-    # positionally so a copy lands on the same pair as its original. Grouping by the pair
-    # then merges two distinct episodes into one, which shows up as the strict count check
-    # below firing -- 126 trajectories against 256 prompts on the compact run that found
-    # this, i.e. half the validation set silently folded into the other half. It had
-    # already been reported on val_navigation (n_envs 30 and 60) and val_spatial_gym (50).
-    #
-    # `group_idx`/`traj_idx` are still carried on every merged entry; only the grouping
-    # key changes, so the uid bucketing below is unaffected.
-
     # ------------------------------------------------------------------
-    # 1) Group turns by (group_idx, traj_idx)
+    # 1) Group turns by episode: `episode_id`, else (group_idx, traj_idx). The pair
+    #    identifies a rollout, and validation padding duplicates rollouts, so it can merge
+    #    distinct episodes (same rule as `TrajectoryView.build`).
     # ------------------------------------------------------------------
     episode_arr = nt.get("episode_id")
     if episode_arr is None:
@@ -140,6 +123,17 @@ def concat_val_multi_turn(
         trajectory_groups[k].sort(key=lambda x: x[0])
 
     concatenated: List[Tuple[Dict[str, torch.Tensor], Dict[str, Any]]] = []
+    pad_id = tokenizer.pad_token_id
+    # Where pictures sit in the sequence, so frames replace their placeholders.
+    source = processor if processor is not None else tokenizer
+    placeholders = image_token_ids(source)
+    sentinels = vision_sentinel_ids(source)
+
+    def row_frames(i: int) -> List[Any]:
+        if "image_data" not in nt or nt["image_data"][i] is None:
+            return []
+        v = nt["image_data"][i]
+        return list(v) if isinstance(v, (list, tuple, np.ndarray)) else [v]
 
     # ------------------------------------------------------------------
     # 2) Concatenate per trajectory
@@ -152,24 +146,9 @@ def concat_val_multi_turn(
         resp_parts: List[torch.Tensor] = []
         mask_parts: List[torch.Tensor] = []
         rm_parts: List[torch.Tensor] = []
-
-
-        pad_id = tokenizer.pad_token_id
-        # One batch row is one conversation. Rebuild each as it was actually spoken:
-        #
-        #   conversation 0   system + first observation, then response / observation ...
-        #   conversation 1   system + observation carrying the summary, then ...
-        #
-        # A conversation's own prompt belongs at its *start*. Attaching it to the
-        # previous turn as an "observation" -- which is where the next row's prompt
-        # naturally falls when you walk the batch -- put each new system prompt after
-        # the response before it, so the boundary marker landed a whole turn early.
+        # One batch row is one conversation, rebuilt as spoken: its own prompt at its
+        # start, then response / observation spans.
         conversations: List[Dict[str, Any]] = []
-        # Where the pictures actually sit in the sequence, so they can replace their
-        # placeholders instead of being appended near them.
-        source = processor if processor is not None else tokenizer
-        placeholders = image_token_ids(source)
-        sentinels = vision_sentinel_ids(source)
 
         for j, (_, i) in enumerate(turns):
             resp = test_output_gen_batch.batch["responses"][i]
@@ -215,10 +194,7 @@ def concat_val_multi_turn(
             mask_parts.append(mask[:r_len])
             rm_parts.append(rm[:r_len])
 
-            frames = []
-            if "image_data" in nt and nt["image_data"][i] is not None:
-                v = nt["image_data"][i]
-                frames = list(v) if isinstance(v, (list, tuple, np.ndarray)) else [v]
+            frames = row_frames(i)
 
             # Split the conversation into its turns using the spans the tape recorded.
             # What sits between two responses is the observation that came back.
@@ -281,18 +257,7 @@ def concat_val_multi_turn(
         concat_response_mask = torch.cat(mask_parts, dim=0)
         concat_rm_scores = torch.cat(rm_parts, dim=0)
 
-        # images: simply concatenate lists
-        merged_images: List[Any] = []
-        if "image_data" in nt:
-            img_arr = nt["image_data"]
-            for _, i in turns:
-                v = img_arr[i]
-                if v is None:
-                    continue
-                if isinstance(v, (list, tuple, np.ndarray)):
-                    merged_images.extend(list(v))
-                else:
-                    merged_images.append(v)
+        merged_images = [f for _, i in turns for f in row_frames(i)]
 
         # reward_extra_info: take from LAST turn (max turn_idx)
         last_turn_i = turns[-1][1]
@@ -465,131 +430,3 @@ def concat_val_multi_turn(
         )
 
     return out
-
-
-# -----------------------------
-# Test helpers
-# -----------------------------
-def _pad_1d_int(seqs: List[List[int]], pad_id: int = PAD_TOKEN_ID) -> torch.Tensor:
-    max_len = max(len(x) for x in seqs) if seqs else 0
-    out: List[torch.Tensor] = []
-    for x in seqs:
-        if len(x) < max_len:
-            x = x + [pad_id] * (max_len - len(x))
-        out.append(torch.tensor(x, dtype=torch.long))
-    return torch.stack(out, dim=0)
-
-
-def _pad_1d_float(seqs: List[List[float]], pad_value: float = 0.0) -> torch.Tensor:
-    max_len = max(len(x) for x in seqs) if seqs else 0
-    out: List[torch.Tensor] = []
-    for x in seqs:
-        if len(x) < max_len:
-            x = x + [pad_value] * (max_len - len(x))
-        out.append(torch.tensor(x, dtype=torch.float32))
-    return torch.stack(out, dim=0)
-
-
-def _make_dataproto(
-    prompts: List[List[int]],
-    responses: List[List[int]],
-    response_mask: Optional[List[List[int]]] = None,
-    rm_scores: Optional[List[List[float]]] = None,
-    group_idx: Optional[List[Any]] = None,
-    traj_idx: Optional[List[Any]] = None,
-    turn_idx: Optional[List[Any]] = None,
-    image_data: Optional[List[Any]] = None,
-    reward_extra_info: Optional[List[Optional[Dict[str, Any]]]] = None,
-) -> DataProto:
-    """
-    Make a padded DataProto for tests.
-    non_tensor fields are stored as 1D object arrays.
-    """
-    B = len(prompts)
-    assert len(responses) == B
-
-    if group_idx is None:
-        group_idx = ["0"] * B
-    if traj_idx is None:
-        traj_idx = [0] * B
-
-    batch_prompts = _pad_1d_int(prompts, PAD_TOKEN_ID)
-    batch_resps = _pad_1d_int(responses, PAD_TOKEN_ID)
-
-    if response_mask is None:
-        response_mask = [[1] * len(responses[i]) for i in range(B)]
-    batch_mask = _pad_1d_int(response_mask, 0)
-
-    if rm_scores is None:
-        rm_scores = [[0.0] * len(responses[i]) for i in range(B)]
-    batch_rm = _pad_1d_float(rm_scores, 0.0)
-
-    batch = {
-        "prompts": batch_prompts,
-        "responses": batch_resps,
-        "response_mask": batch_mask,
-        "rm_scores": batch_rm,
-    }
-
-    nt: Dict[str, Any] = {
-        "group_idx": _as_1d_object_array(list(group_idx)),
-        "traj_idx": _as_1d_object_array(list(traj_idx)),
-    }
-    if turn_idx is not None:
-        nt["turn_idx"] = _as_1d_object_array(list(turn_idx))
-    if image_data is not None:
-        nt["image_data"] = _as_1d_object_array(list(image_data))
-    if reward_extra_info is not None:
-        nt["reward_extra_info"] = _as_1d_object_array(list(reward_extra_info))
-
-    return DataProto(batch=TensorDict(batch, batch_size=(B,)), non_tensor_batch=nt, meta_info={})
-
-
-def _make_test_gen_batch_uid_from_output(dp: DataProto) -> DataProto:
-    """
-    Build a TRAJECTORY-level test_gen_batch with only uid, where uid == group_idx.
-    Trajectories are unique (group_idx, traj_idx), sorted by (group, traj).
-    """
-    nt = dp.non_tensor_batch
-    group_arr = nt["group_idx"]
-    traj_arr = nt["traj_idx"]
-
-    keys = sorted({(str(group_arr[i]), int(traj_arr[i])) for i in range(len(dp))})
-    uid = [g for (g, _t) in keys]
-
-    dummy_batch = TensorDict({}, batch_size=(len(uid),))
-    return DataProto(batch=dummy_batch, non_tensor_batch={"uid": _as_1d_object_array(uid)}, meta_info={})
-
-
-# -----------------------------
-# Tests (minimal, cover new rule)
-# -----------------------------
-def test_two_turn_reward_extra_info_uses_last_turn_and_is_copied_to_top_level():
-    dp = _make_dataproto(
-        prompts=[[10], [11]],
-        responses=[[20], [30]],
-        group_idx=["g", "g"],
-        traj_idx=[1, 1],
-        turn_idx=[0, 1],
-        image_data=[["i0"], ["i1"]],
-        reward_extra_info=[
-            {"traj_success": 0.0, "foo": 1},
-            {"traj_success": 1.0, "foo": 2, "bar": "x"},
-        ],
-    )
-    tg = _make_test_gen_batch_uid_from_output(dp)
-
-    class _Tok:
-        pad_token_id = PAD_TOKEN_ID
-
-    out = concat_val_multi_turn(dp, tg, _Tok())
-
-    assert out.non_tensor_batch["reward_extra_info"][0] == {"traj_success": 1.0, "foo": 2, "bar": "x"}
-    assert out.non_tensor_batch["traj_success"][0] == 1.0
-    assert out.non_tensor_batch["foo"][0] == 2
-    assert out.non_tensor_batch["bar"][0] == "x"
-
-
-if __name__ == "__main__":
-    test_two_turn_reward_extra_info_uses_last_turn_and_is_copied_to_top_level()
-    print("All tests passed.")

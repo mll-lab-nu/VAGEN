@@ -77,21 +77,26 @@ def test_canonical_code_does_not_import_legacy_packages():
         "vagen.custom_loss",
         "vagen.evaluate",
         "vagen.envs_remote",
+        "vagen.rewards",
     )
     canonical = ("algorithms", "envs", "evaluation", "harness", "models", "rollout", "training")
+    # tools/ too: nothing imports those scripts, so a stale import there fails only when
+    # someone runs one (tools/judge_eval.py imported the removed vagen.rewards).
+    paths = [p for package in canonical for p in (PACKAGE / package).rglob("*.py")]
+    paths += list((ROOT / "tools").rglob("*.py"))
+    assert any(p.parent.name == "tools" for p in paths), "tools/ scan found nothing"
     offenders = []
-    for package in canonical:
-        for path in (PACKAGE / package).rglob("*.py"):
-            tree = ast.parse(path.read_text(), filename=str(path))
-            for node in ast.walk(tree):
-                modules = []
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    modules.append(node.module)
-                elif isinstance(node, ast.Import):
-                    modules.extend(alias.name for alias in node.names)
-                for module in modules:
-                    if module.startswith(legacy):
-                        offenders.append(f"{path.relative_to(ROOT)} imports {module}")
+    for path in paths:
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            modules = []
+            if isinstance(node, ast.ImportFrom) and node.module:
+                modules.append(node.module)
+            elif isinstance(node, ast.Import):
+                modules.extend(alias.name for alias in node.names)
+            for module in modules:
+                if module.startswith(legacy):
+                    offenders.append(f"{path.relative_to(ROOT)} imports {module}")
     assert not offenders, "\n".join(offenders)
 
 

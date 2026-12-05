@@ -1,201 +1,41 @@
-from vagen.envs._common.gym_base import GymBaseEnv
+"""Gym-style async contract implemented by the built-in environments."""
 
-from typing import Dict, Any, Tuple
-from abc import abstractmethod
-from PIL import Image
+from __future__ import annotations
 
-
-class GymImageEnv(GymBaseEnv):
-    """
-    GymImageEnv is a base environment class that supports optional
-    **image-based multi-modal observations**, while keeping the same API
-    as GymBaseEnv.
-
-    --------------------------------------------------------------------
-    Observation Protocol
-    --------------------------------------------------------------------
-
-    WITH images
-    -------------------------------
-    If the environment returns images, the observation should follow:
-
-        obs = {
-            "obs_str": "... <image> ...",
-            "multi_modal_input": {
-                "<image>": [PIL.Image.Image, ...]
-            }
-        }
-
-    - Images are stored under obs["multi_modal_input"]["<image>"].
-    - "<image>" in obs_str is a placeholder indicating where each image should appear in the prompt;.
-    - The number of "<image>" on obs_str should match the number of images in the list.
-
-    WITHOUT images:
-    ----------------------------------
-    Can simply use:
-
-        obs = {
-            "obs_str": "..."
-        }
-
-    - "multi_modal_input" is optional and may be omitted.
-    - obs_str should NOT contain "<image>" placeholders.
+from abc import ABC, abstractmethod
+from typing import Any, Dict, Tuple
 
 
-    --------------------------------------------------------------------
-    Agent-Loop Rollout
-    --------------------------------------------------------------------
-    - sys      : system prompt (from system_prompt()).
-    - init_obs : observation from reset().
-    - step_obs : observation from step().
-    - res_i    : agent response at step i.
+class GymImageEnv(ABC):
+    """Async gym environment with optional image observations.
 
-    Concat mode (single growing context):
-        sys + init_obs + res_0 + step_obs_1 + res_1 + ...
+    Every observation (from ``system_prompt``, ``reset`` and ``step``) is a dict::
 
-    Non-concat mode (step-wise independent contexts):
-        Step 0: sys + init_obs   + res_0
-        Step 1: sys + step_obs_1 + res_1
-        Step 2: sys + step_obs_2 + res_2
+        {"obs_str": "... <image> ...", "multi_modal_input": {"<image>": [PIL.Image, ...]}}
 
-    --------------------------------------------------------------------
-    Info
-    --------------------------------------------------------------------
-    The `info` dict returned by reset() and step() may include:
-        - success (bool): whether the task/episode is considered successful, this will be used for wandb logging.
+    ``multi_modal_input`` is optional; when present, the number of ``<image>``
+    placeholders in ``obs_str`` must equal the number of images. ``info`` may carry
+    ``success`` (bool), which is logged.
+
+    Concat rollouts build ``sys + init_obs + res_0 + step_obs_1 + res_1 + ...``;
+    no-concat rollouts build ``sys + step_obs_i + res_i`` per step.
     """
 
     def __init__(self, env_config: Dict[str, Any]):
-        """
-        Initialize the environment.
-
-        Args:
-            env_config (Dict[str, Any]):
-                Environment configuration. The exact schema is defined by
-                the concrete environment implementation and/or GymBaseEnv.
-
-        Side effects:
-            - Calls GymBaseEnv.__init__(env_config).
-        """
-        super().__init__(env_config)
+        self.config = env_config
 
     @abstractmethod
     async def close(self) -> None:
-        """
-        Close the environment and release all resources.
-
-        This should clean up anything created by the environment, e.g.:
-        - windows / renderers
-        - subprocesses
-        - file handles
-        - GPU memory / models
-
-        Returns:
-            None
-        """
-        raise NotImplementedError
+        """Release renderers, subprocesses, GPU memory, etc."""
 
     @abstractmethod
     async def system_prompt(self) -> Dict[str, Any]:
-        """
-        Return the system-level prompt/observation for the environment.
-
-        Returns:
-            obs (Dict[str, Any]):
-                A dict representing the system prompt observation.
-
-                If returning images, it must follow:
-
-                    obs = {
-                        "obs_str": "... <image> ...",
-                        "multi_modal_input": {
-                            "<image>": [PIL.Image.Image, ...]
-                        }
-                    }
-
-                If returning no images, it must follow:
-
-                    obs = {
-                        "obs_str": "..."
-                    }
-        """
-        raise NotImplementedError
+        """The system-level observation."""
 
     @abstractmethod
     async def reset(self, seed: int) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        """
-        Reset the environment to the initial state.
-
-        Args:
-            seed (int):
-                Random seed used to initialize the environment
-
-        Returns:
-            obs (Dict[str, Any]):
-                The initial observation after reset.
-
-                If returning images, it must follow:
-
-                    obs = {
-                        "obs_str": "... <image> ...",
-                        "multi_modal_input": {
-                            "<image>": [PIL.Image.Image, ...]
-                        }
-                    }
-
-                If returning no images, it must follow:
-
-                    obs = {
-                        "obs_str": "..."
-                    }
-
-            info (Dict[str, Any]):
-                A dict containing any additional metadata about the reset,
-                e.g. debug information, episode identifiers, etc.
-        """
-        raise NotImplementedError
+        """Start an episode; return ``(obs, info)``."""
 
     @abstractmethod
-    async def step(
-        self, action_str: str
-    ) -> Tuple[Dict[str, Any], float, bool, Dict[str, Any]]:
-        """
-        Execute one environment step using an agent-provided action.
-
-        Args:
-            action_str (str):
-                The action produced by the agent, in text form.
-
-        Returns:
-            obs (Dict[str, Any]):
-                The next observation after applying the action.
-
-                If returning images, it must follow:
-
-                    obs = {
-                        "obs_str": "... <image> ...",
-                        "multi_modal_input": {
-                            "<image>": [PIL.Image.Image, ...]
-                        }
-                    }
-
-                If returning no images, it must follow:
-
-                    obs = {
-                        "obs_str": "..."
-                    }
-
-            reward (float):
-                Scalar reward for the current step.
-
-            done (bool):
-                Whether the current episode has terminated after this step.
-
-            info (Dict[str, Any]):
-                Additional step-level metadata.
-
-                Common optional keys:
-                    - success (bool): whether the task/episode is considered
-                      successful, typically used for logging (e.g. wandb).
-        """
-        raise NotImplementedError
+    async def step(self, action_str: str) -> Tuple[Dict[str, Any], float, bool, Dict[str, Any]]:
+        """Apply the agent's text action; return ``(obs, reward, done, info)``."""

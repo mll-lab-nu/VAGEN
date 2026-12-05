@@ -1,22 +1,22 @@
-import numpy as np
+import asyncio
 import copy
-from PIL import Image
-from gymnasium.envs.toy_text.frozen_lake import FrozenLakeEnv as GymFrozenLakeEnv
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
+from gymnasium.envs.toy_text.frozen_lake import FrozenLakeEnv as GymFrozenLakeEnv
+from PIL import Image
+
+from vagen.envs import GymImageEnv, HasStateReward
+from vagen.envs._common.observations import numpy_to_pil
+from vagen.envs.frozenlake.state_reward_spec import SPEC as FROZENLAKE_STATE_REWARD_SPEC
 from vagen.envs.frozenlake.utils.prompt import (
     action_template,
     format_prompt,
     init_observation_template,
     system_prompt,
 )
-from vagen.envs.frozenlake.utils.utils import parse_response, numpy_to_pil, generate_random_map
-
-from vagen.envs import GymImageEnv, HasStateReward
-from vagen.envs.frozenlake.state_reward_spec import SPEC as FROZENLAKE_STATE_REWARD_SPEC
-
-import asyncio
-from dataclasses import dataclass
-from typing import Any, Dict, Tuple, List, Optional
+from vagen.envs.frozenlake.utils.utils import PROMPT_FORMATS, generate_random_map, parse_response
 
 
 @dataclass
@@ -35,6 +35,10 @@ class FrozenLakeEnvConfig:
     prompt_format: str = "free_think"  # "free_think" or "wm"
     format_reward: float = 0.02         # Reward for following the format correctly
     success_reward: float = 1.0       # Reward for reaching the goal
+
+    def __post_init__(self) -> None:
+        if self.prompt_format not in PROMPT_FORMATS:
+            raise ValueError(f"FrozenLake prompt_format must be one of {sorted(PROMPT_FORMATS)}, got {self.prompt_format!r}")
 
 
 class FrozenLake(GymImageEnv, HasStateReward):
@@ -252,14 +256,6 @@ class FrozenLake(GymImageEnv, HasStateReward):
         - For text mode, uses current state to format grid text.
         """
         multi_modal_input: Optional[Dict[str, List[Image.Image]]] = None
-
-        # Build format prompt (without example in obs)
-        format_prompt_str = format_prompt(
-            max_actions_per_step=self.config.max_actions_per_step,
-            action_sep=self.config.action_sep,
-            add_example=False,
-            prompt_format=self.config.prompt_format,
-        )
 
         if self.config.render_mode == "vision":
             # Offload blocking render to a thread pool

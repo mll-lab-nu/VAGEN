@@ -120,7 +120,6 @@ def test_trajectory_estimators_are_allowed_everywhere(adv, harness):
     """The other half of the claim: these stitch the rows back together, so every policy
     is fine. If one of them were rejected the guard would be over-broad, which is the
     failure mode a permissive test never catches."""
-    import vagen.algorithms  # noqa: F401  registers the estimators
 
     _Trainer(_cfg(adv=adv, harness=harness))._vagen_check_estimator_spans_the_layout()
 
@@ -166,7 +165,6 @@ def test_a_value_based_estimator_without_a_critic_is_refused(adv):
     test, so `values` reads as zeros and GAE becomes a whitened discounted reward sum.
     The run starts, uses half the memory, trains faster, and says so only in a warning
     that reads "Disabled critic as algorithm.adv_estimator != gae"."""
-    import vagen.algorithms  # noqa: F401  registers them
 
     t = _Trainer(_cfg(adv=adv))
     t.use_critic = False
@@ -176,7 +174,6 @@ def test_a_value_based_estimator_without_a_critic_is_refused(adv):
 
 @pytest.mark.parametrize("adv", VALUE_BASED)
 def test_the_same_estimators_pass_with_a_critic(adv):
-    import vagen.algorithms  # noqa: F401
 
     t = _Trainer(_cfg(adv=adv))
     t.use_critic = True
@@ -187,7 +184,6 @@ def test_the_same_estimators_pass_with_a_critic(adv):
 def test_critic_free_estimators_are_not_required_to_have_one(adv):
     """Over-broad would be just as bad: GRPO needs no critic and must not be forced to
     pay for one."""
-    import vagen.algorithms  # noqa: F401
 
     t = _Trainer(_cfg(adv=adv))
     t.use_critic = False

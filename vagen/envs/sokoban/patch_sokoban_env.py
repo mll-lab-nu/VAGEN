@@ -1,6 +1,5 @@
 import hashlib
 from gym_sokoban.envs.sokoban_env import SokobanEnv
-from gym.utils import seeding
 from gym_sokoban.envs.room_utils import generate_room
 from .utils.seeding import set_seed
 import numpy as np

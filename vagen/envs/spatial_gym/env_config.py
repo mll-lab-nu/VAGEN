@@ -1,8 +1,7 @@
 from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Tuple
 from omegaconf import ListConfig, OmegaConf
 import os
-import json
 import numpy as np
 
 from .evaluation.task_types import EvalTaskType

@@ -16,7 +16,7 @@ import asyncio
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional
 
 _JSON_ARRAY = re.compile(r"\[.*\]", re.DOTALL)
 

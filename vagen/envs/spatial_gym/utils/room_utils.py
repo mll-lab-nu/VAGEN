@@ -1,13 +1,12 @@
 import numpy as np
-from typing import Optional, Tuple, List, Dict, Any, Union
+from typing import Optional, Tuple, List, Dict, Any
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 
-from ..core.room import Room, BaseRoom
+from ..core.room import Room
 from ..core.constant import CANDIDATE_OBJECTS, ObjectInfo
 from ..core.object import Object, Agent, Gate
 from .generate_room_layout import generate_room_layout
-from ..core.relationship import PairwiseRelationship
 from ..actions.base import BaseAction
 
 # Descriptive gate names to replace generic "door_X"
@@ -1329,7 +1328,6 @@ class RoomPlotter:
     @staticmethod
     def plot_to_image(room: Room, agent: Agent | None, observe: bool = False, dpi: int = 120):
         import io, imageio
-        from matplotlib import patches
         fig, ax = plt.subplots(figsize=(6, 6))
         ax.set_facecolor('white')
         RoomPlotter._draw_img(ax, room, agent)
@@ -1423,7 +1421,6 @@ def initialize_room_from_json(json_data: Dict[str, Any]) ->  Tuple[Room, Agent]:
 
 if __name__ == '__main__':
     import json
-    import os
     
     # Simple debug for symbolic map
     json_path = "vagen/env/spatial/room_data_3_room/run00/meta_data.json"

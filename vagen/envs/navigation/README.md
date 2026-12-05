@@ -18,7 +18,9 @@ AI2-THOR runs a Unity backend process per environment instance. It requires a GP
 
 ## Server
 
-The navigation environment runs as a separate server (via `envs_remote` framework).
+The navigation environment runs as a separate server, built on the remote-env framework in
+[`vagen/envs/_common/remote`](../_common/remote/README.md); training and eval reach it through
+`RemoteEnv` at `http://localhost:8000`.
 
 ```bash
 # Pre-download scene assets (recommended, avoids runtime downloads)
@@ -34,6 +36,8 @@ Key parameters:
 - `devices`: GPU IDs (default: auto-detect)
 - `max_envs`: max alive environments, bounds GPU memory (default: 128)
 - `thread_pool_size`: should be >= max_envs (default: 128)
+- `max_inflight`: concurrent in-flight requests (default: 128, ~max_envs)
+- `session_timeout`: seconds before an idle session is reaped (default: 3600.0)
 
 ## Evaluation
 

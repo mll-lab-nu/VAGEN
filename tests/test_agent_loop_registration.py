@@ -19,7 +19,7 @@ import vagen.training.agent_loop.gym_loop  # noqa: F401  importing is what regis
 from verl.experimental.agent_loop.agent_loop import _agent_loop_registry as REGISTRY
 
 
-@pytest.mark.parametrize("name", ["gym_agent", "gym_agent_v2"])
+@pytest.mark.parametrize("name", ["gym_agent"])
 def test_the_name_resolves_to_the_loop_class(name):
     """★ The guard. ``gym_agent`` is what ``gym_agent_dataset.py`` emits and what
     ``configs/agent_v2.yaml`` dispatches on; it must reach ``GymLoop`` and nothing else."""

@@ -46,7 +46,7 @@ Your response should be in the format of:
 <think>...</think><answer>...</answer>"""
 
     if add_example:
-        examples = f"""
+        examples = """
 Example 1:
 <think>The goal is below me. I should go down to reach it while avoiding the hole on my left.</think>
 <answer>Down</answer>
@@ -87,7 +87,7 @@ Rules for <answer>:
 - Separate multiple actions with `{action_sep}`."""
 
     if add_example:
-        examples = f"""
+        examples = """
 Example 1:
 <perception>The goal is below and right of the player, and there is a hole below and same column of the player</perception>
 <reasoning>I should move right to avoid the hole and get closer to the goal</reasoning>

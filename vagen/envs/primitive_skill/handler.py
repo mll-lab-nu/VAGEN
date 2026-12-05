@@ -14,8 +14,8 @@ Resource model:
 
 Caching:
     On client close, the env is NOT destroyed — it stays alive in the
-    worker's cache. On next connect with the same env_id on the same
-    worker, the cached env is reused (fast reset).
+    worker's cache. On next connect with the same config (gpu_device aside)
+    on the same worker, the cached env is reused (fast reset).
 """
 
 from __future__ import annotations
@@ -26,8 +26,9 @@ import logging
 import multiprocessing as mp
 import os
 import time
+import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
@@ -35,6 +36,11 @@ from PIL import Image
 from vagen.envs._common.remote.handler import BaseGymHandler, HandlerResult, SessionContext
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _config_key(cfg) -> str:
+    """Cache identity: a cached env is only reused for the same config (any GPU)."""
+    return json.dumps({k: v for k, v in asdict(cfg).items() if k != "gpu_device"}, sort_keys=True, default=str)
 
 
 # ======================================================================
@@ -58,7 +64,6 @@ def _worker_main(
     # ---- bind GPU BEFORE importing anything that touches CUDA ----------
     os.environ["CUDA_VISIBLE_DEVICES"] = str(cuda_device)
 
-    import numpy as np
 
     # Pre-load PartNet Mobility dataset (needed by PutAppleInDrawer)
     try:
@@ -72,21 +77,23 @@ def _worker_main(
     except Exception as e:
         result_q.put((-1, "log", f"[Worker GPU {gpu_id}] PartNet Mobility load failed: {e}"))
 
-    from vagen.envs.primitive_skill.primitive_skill_env import PrimitiveSkillEnv
+    from vagen.envs.primitive_skill.primitive_skill_env import PrimitiveSkillEnv, PrimitiveSkillEnvConfig
+
+    config_fields = {f.name for f in fields(PrimitiveSkillEnvConfig)}
 
     # ---- per-worker state ------------------------------------------------
     # env_slot -> PrimitiveSkillEnv  (active sessions)
     active: Dict[str, PrimitiveSkillEnv] = {}
-    # list of (env_id, PrimitiveSkillEnv)  (idle cached envs)
+    # list of (config key, PrimitiveSkillEnv)  (idle cached envs)
     cache: List[Tuple[str, PrimitiveSkillEnv]] = []
 
     def _total_alive():
         return len(active) + len(cache)
 
-    def _pop_cached(env_id: str) -> Optional[PrimitiveSkillEnv]:
-        """Try to pop a cached env matching env_id; else pop any; else None."""
+    def _pop_cached(key: str) -> Optional[PrimitiveSkillEnv]:
+        """Pop a cached env with the same config, or None."""
         for i, (cid, env) in enumerate(cache):
-            if cid == env_id:
+            if cid == key:
                 cache.pop(i)
                 return env
         return None
@@ -101,9 +108,8 @@ def _worker_main(
                 pass
 
     def _acquire(env_config: dict) -> PrimitiveSkillEnv:
-        env_id = env_config.get("env_id", "AlignTwoCube")
-        # try cache hit
-        env = _pop_cached(env_id)
+        key = _config_key(PrimitiveSkillEnvConfig(**{k: v for k, v in env_config.items() if k in config_fields}))
+        env = _pop_cached(key)
         if env is not None:
             return env
         # need a new env — evict if at capacity
@@ -213,8 +219,7 @@ def _worker_main(
                 try:
                     env = active.pop(slot, None)
                     if env is not None:
-                        env_id = env.cfg.env_id
-                        cache.append((env_id, env))
+                        cache.append((_config_key(env.cfg), env))
                     result_q.put((req_id, "ok", ({"closed": True}, None)))
                 except Exception as e:
                     result_q.put((req_id, "err", str(e)))

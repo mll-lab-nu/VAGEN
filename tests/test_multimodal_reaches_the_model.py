@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import inspect
 
-import pytest
 
 
 def _emitted_key():

@@ -136,7 +136,6 @@ def test_a_legal_episode_keeps_the_peak_inside_the_guarantee():
     """The guarantee holds only while a turn costs at most E + g, so the ceiling that
     enforces E is what makes it a guarantee rather than a hope. An observation over E is
     refused at the call rather than allowed to blow the bound silently."""
-    from vagen.rollout.client import ContextTooLarge
 
     b = Budgets(prompt_len=2000, response_len=16000, per_turn=1024, max_turns=8,
                 env_response=200, compact_budget=4000, summary_budget=512,
@@ -162,15 +161,15 @@ def test_the_defaults_pass_their_own_checks():
     still has to be a number the rest of the arithmetic tolerates."""
     from dataclasses import replace
 
-    from vagen.harness._common.budget import default_env_response, default_summary_budget
+    from vagen.harness._common.budget import DEFAULT_MAX_ENV_RESPONSE, default_summary_budget
 
     b = Budgets(prompt_len=1024, response_len=8192, per_turn=1024, max_turns=5,
                 compact_budget=4096, summary_budget=default_summary_budget(4096, 1024),
                 summary_request_len=REQ)
-    check("compact", replace(b, env_response=default_env_response("compact", b)))
+    check("compact", replace(b, env_response=DEFAULT_MAX_ENV_RESPONSE))
 
     c = Budgets(prompt_len=512, response_len=2048, per_turn=256, max_turns=2)
-    check("concat", replace(c, env_response=default_env_response("concat", c)))
+    check("concat", replace(c, env_response=DEFAULT_MAX_ENV_RESPONSE))
 
 
 def test_a_region_that_cannot_hold_one_turn_says_so_once():
@@ -238,7 +237,7 @@ def test_an_interrupted_generation_is_re_asked_and_the_environment_never_sees_it
     assert "" not in env.actions, f"the environment was stepped on an empty action: {env.actions}"
     assert len(env.actions) == 6, f"a turn went missing: {env.actions}"
     assert len(c.rows()) == 6, "a conversation was dropped, so the retry did not happen"
-    assert sum(sum(r.scores) for r in c.rows()) == res.total_reward, (
+    assert sum(sum(r.scores) for r in c.rows()) == sum(res.rewards), (
         "reward the environment paid did not all reach the rows"
     )
 
@@ -404,7 +403,7 @@ def test_compact_reads_usage_from_client_responses():
 
     source = inspect.getsource(CompactHarness.run_episode)
     assert "response.usage" in source
-    assert "client.size" in source
+    assert "client.measure" in source
 
 
 # ------------------------------------------------------ two regressions, pinned
@@ -462,7 +461,6 @@ def test_an_unusable_episode_costs_one_episode_not_the_batch():
     """verl's asyncio.gather has no return_exceptions, so anything escaping run_episode
     takes the whole rollout step with it. A too-large observation is evidence about this
     rollout; a bad configuration is evidence about every one, and still stops the run."""
-    from omegaconf import OmegaConf
 
     from vagen.training.agent_loop.gym_loop import GymLoop
     from vagen.rollout.client import ContextTooLarge, EpisodeUnusable

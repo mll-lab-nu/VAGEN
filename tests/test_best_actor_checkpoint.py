@@ -173,6 +173,7 @@ class _RotatingWG(_WG):
 
         self.manager = object.__new__(BaseCheckpointManager)  # __init__ wants torch.distributed
         self.manager.previous_saved_paths = []
+        self.manager._adopted_disk_ckpts = False
 
     def save_checkpoint(self, local_path, remote_path=None, global_step=None, max_ckpt_to_keep=None, **kw):
         self.manager.ensure_checkpoint_capacity(max_ckpt_to_keep)
@@ -210,13 +211,10 @@ def test_the_kept_actor_survives_periodic_rotation(tmp_path, keep, order, reward
     assert (best / "weights").read_text() == str(winner), "the kept actor is gone or stale"
     assert json.loads((best / "best.json").read_text())["global_step"] == winner
     assert not (tmp_path / "best_actor.tmp").exists() and not (tmp_path / "best_actor.old").exists()
-    # ... and retention still does its own job on the periodic checkpoints: the newest is
-    # there and no more than `keep` are. (Not always exactly `keep`: verl's rank-0 list
-    # still counts the staging path until it ages out, as it counted `best_actor/` before.)
+    # ... and retention still keeps exactly the newest `keep` periodic checkpoints: the
+    # renamed-away staging path no longer takes a slot (JamesKrW/verl#7).
     kept = sorted(int(p.parent.name.split("_")[-1]) for p in tmp_path.glob("global_step_*/actor"))
-    assert kept[-1] == steps[-1] and len(kept) <= keep
-    if keep == 1:
-        assert kept == [steps[-1]]
+    assert kept == list(steps[-keep:])
 
 
 # ------------------------------------------------------------------ what "best" means

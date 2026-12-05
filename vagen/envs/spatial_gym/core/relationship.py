@@ -2,7 +2,7 @@ from enum import Enum, auto
 from typing import Union, Optional, ClassVar, Tuple, Protocol
 import numpy as np
 from dataclasses import dataclass
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 
 
 """Relationship primitives for spatial reasoning."""

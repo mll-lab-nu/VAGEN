@@ -1,7 +1,7 @@
 """Pure trainer-side logic for the VERL integration.
 
-Nothing here imports verl, ray or hydra: every function takes plain tensors or a
-registry dict. That is deliberate -- it is the layer we want unit-testable without a
+Nothing here imports ray or hydra: every function takes plain tensors or a registry
+dict. That is deliberate -- it is the layer we want unit-testable without a
 cluster, and the layer that survives when the verl trainer underneath is swapped
 (``SeparateRayPPOTrainer`` today, verl main's V1 ``PPOTrainer`` later).
 
@@ -17,10 +17,7 @@ from typing import Any, Callable, Mapping
 import numpy as np
 import torch
 
-# Sentinel written into `returns` at positions that carry no value supervision.
-# Turn-level GAE writes a real return at one anchor token per turn and
-# leaves everything else at this value; mirrors CrossEntropyLoss's ignore_index.
-IGNORE_RETURN = -100.0
+from vagen.algorithms._common.params import IGNORE_RETURN
 
 
 def default_eps(dtype: torch.dtype, small_eps: float = 1e-2, large_eps: float = 1e-6) -> float:
@@ -90,15 +87,6 @@ def collect_registry_metrics(
     return out
 
 
-def kl_penalty_term(kld: torch.Tensor, beta: float) -> torch.Tensor:
-    """The signed KL penalty actually subtracted from token-level scores.
-
-    verl folds this into ``token_level_rewards`` and never surfaces it; VAGEN logs it
-    separately so the reward and the penalty can be read apart on the dashboard.
-    """
-    return -beta * kld
-
-
 def pad_to_multiple(size: int, multiple: int) -> int:
     """Number of rows to append so ``size`` becomes divisible by ``multiple``.
 
@@ -114,12 +102,9 @@ def pad_to_multiple(size: int, multiple: int) -> int:
 def row_multiple_required(world_size: int, *mini_batch_sizes: int) -> int:
     """Row count the batch has to be a multiple of before it can be split.
 
-    Two independent divisibility constraints apply and only one of them was ever
-    enforced. ``_balance_batch`` needs a multiple of the DP world size, and
-    ``DataProto.split`` asserts ``batch_size[0] % mini_batch_size == 0`` for each of the
-    actor's and the critic's mini batch. Padding to the world size alone leaves the
-    second to chance -- which no_concat loses as soon as the row count is small, e.g.
-    ``AssertionError: 76 % 16 != 0``.
+    ``_balance_batch`` needs a multiple of the DP world size, and ``DataProto.split``
+    asserts ``batch_size[0] % mini_batch_size == 0`` for each of the actor's and the
+    critic's mini batch.
 
     The least common multiple satisfies both at once, and is the world size itself in the
     common case where the mini batches already divide it.

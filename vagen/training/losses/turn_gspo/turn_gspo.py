@@ -104,11 +104,6 @@ import verl.utils.torch_functional as verl_F
 from verl.trainer.ppo.core_algos import register_policy_loss
 from verl.workers.config import ActorConfig
 
-#: Marks a position the model did not emit. ``turn_id`` uses it instead of 0 so that
-#: observation tokens cannot be folded into turn 0 -- see ``_Packed.turn_ids``.
-NO_TURN = -1
-
-
 def turn_log_ratio(
     log_ratio: torch.Tensor,
     turn_id: torch.Tensor,
@@ -222,12 +217,9 @@ def _turn_level_policy_loss(
     if turn_id is None:
         raise ValueError(
             f"{name} needs a `turn_id` column and the batch has none. It is published by "
-            "the trajectory advantage estimators (default_gae, token_level_gae, "
-            "turn_level_gae); with verl's own gae or grpo there is nothing "
-            "that says "
-            "where a turn starts. Without it this loss cannot tell a turn from a row, "
-            "which is exactly the bug it exists to fix -- so it refuses rather than "
-            "falling back to verl's `gspo`."
+            "the estimators in vagen.algorithms.PUBLISHES_TURN_ID; verl's own gae or grpo "
+            "say nothing about where a turn starts, and falling back to the row would be "
+            "verl's `gspo`."
         )
 
     clip_low = config.clip_ratio_low if config.clip_ratio_low is not None else config.clip_ratio
@@ -254,13 +246,15 @@ def _turn_level_policy_loss(
     if rollout_is_weights is not None:
         pg_losses = pg_losses * rollout_is_weights
 
-    # The derivative factor of the ratio being clipped -- see aggregate_seq_mean_turn_sum.
-    scale = (1.0 / turn_lengths.clamp(min=1.0)) if reduce == "mean" else 1.0
-    pg_loss = aggregate_seq_mean_turn_sum(
-        pg_losses, response_mask, scale,
-        global_batch_size=config.global_batch_info.get("global_batch_size"),
-        dp_size=config.global_batch_info.get("dp_size", 1),
-    )
+    # The per-token scale is the derivative factor of the ratio being clipped.
+    batch_info = config.global_batch_info
+    gbs, dp_size = batch_info.get("global_batch_size"), batch_info.get("dp_size", 1)
+    if reduce == "mean":
+        pg_loss = aggregate_seq_mean_turn_sum_token_mean(
+            pg_losses, response_mask, turn_lengths, gbs, dp_size
+        )
+    else:
+        pg_loss = aggregate_seq_mean_turn_sum(pg_losses, response_mask, 1.0, gbs, dp_size)
 
     clipped = torch.gt(losses_clipped, losses_unclipped).float()
     turns_per_row = [

@@ -170,7 +170,7 @@ async def test_reward_lands_on_the_conversation_it_belongs_to():
     first = await c.send(["ab"])
     second = await c.send(["cd"])
 
-    c.reward(second.conversation_id, 1.0)
+    c.reward_call(second.call_id, 1.0)
     rows = {conv.conversation_id: conv for conv in c.conversations()}
     assert rows[second.conversation_id].scores == [0.0, 1.0]
     assert rows[first.conversation_id].scores == [0.0, 0.0]
@@ -195,15 +195,4 @@ async def test_a_misaligned_reward_vector_raises():
     r = await c.send(["ab"])
 
     with pytest.raises(MaskMisaligned, match="align them"):
-        c.reward(r.conversation_id, [0.1, 0.2, 0.3])
-
-
-def test_a_client_without_a_tokenizer_cannot_train():
-    """A chat API returns text only. Rejecting it at construction beats discovering it
-    halfway through an episode."""
-
-    class TextOnly(FakeClient):
-        tokenizer = None
-
-    assert TextOnly().returns_token_ids is False
-    assert FakeClient().returns_token_ids is True
+        c.reward_call(r.call_id, [0.1, 0.2, 0.3])

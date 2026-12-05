@@ -1,13 +1,13 @@
 # VAGEN
 
-**VAGEN** is a multi-turn reinforcement learning framework for training Vision-Language Model (VLM) agents.
+**VAGEN** is a multi-turn reinforcement learning framework for vision-language model (VLM)
+agents, built on the [verl](https://github.com/volcengine/verl) 0.9 agent loop. Beyond task
+success, it can reward the agent's world-model reasoning (state estimation and transition
+modeling) with an LLM judge.
 
-!!! note "Version Switch"
-    You are viewing the **VAGEN-Lite** documentation. For the previous full version, see [VAGEN-Legacy Documentation](https://vagen.readthedocs.io/en/vagen-legacy/).
-
-## VAGEN-Lite
-
-A lightweight reimplementation built on [VERL](https://github.com/volcengine/verl) agent-loop for easy customization, fast training, and stable performance.
+!!! note "Older versions"
+    The previous full-featured release is documented at
+    [VAGEN-Legacy](https://vagen.readthedocs.io/en/vagen-legacy/).
 
 ## Documentation
 

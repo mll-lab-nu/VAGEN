@@ -18,7 +18,7 @@ envs:
     # ★ All twenty rooms, deliberately. The seed is an INDEX into a fixed dataset
     # (`run{seed:02d}`) rather than a generator seed, so an overlap with training would be
     # the same room twice -- but this is the 2-ROOM set, and both training configs read
-    # `room_data/1-room` (examples/train/spatial_gym/{train,val}_spatial_gym_vision.yaml).
+    # `room_data/1-room` (examples/train/spatial_gym/{train,test}_spatial_gym_vision.yaml).
     # Nothing under examples/train/ reads 2-room, so there is no held-out subset to carve
     # out here and no contamination to avoid.
     #

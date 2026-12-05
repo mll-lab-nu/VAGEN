@@ -15,7 +15,7 @@ setup(
     long_description_content_type="text/markdown",
     url="https://github.com/mll-lab-nu/VAGEN",
     license="MIT",
-    packages=find_packages(exclude=["tests", "tests.*", "vagen.tests", "vagen.tests.*"]),
+    packages=find_packages(exclude=["tests", "tests.*"]),
     # find_packages() alone ships no data files, and `vagen/configs/` is not a package --
     # it holds no .py, so nothing can reach it. envs/registry.py resolves
     # configs/env_registry.yaml relative to __file__ and raises FileNotFoundError when it
