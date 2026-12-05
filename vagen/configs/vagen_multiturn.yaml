@@ -176,12 +176,13 @@ trainer:
   # tokens that carry them. Needs a judge endpoint; see scripts/launch_judge.sh.
   # Keep a copy of the actor from the best-validating step, selected on the mean
   # <metric>/mean@1 over the selected data sources; test splits are never selected on.
-  #   +trainer.best_actor_metric=<var>       default reward (val-core); e.g. traj_success
-  #   +trainer.best_actor_data_source=<src>  one source, or `dev` for every *_dev source;
-  #                                          unset = every source except *_test
-  #   +trainer.best_actor_mode=min           default max; a tie never counts as better
-  # Not declared here, so the scripts' `+trainer.` overrides keep working. Reward includes
-  # the format bonus (0.10 of 1.20 at the shipped weights); traj_success selects on solving.
+  #   ++trainer.best_actor_metric=<var>       default reward (val-core); e.g. traj_success
+  #   ++trainer.best_actor_data_source=<src>  one source, or `dev` for every *_dev source;
+  #                                           unset = every source except *_test
+  #   ++trainer.best_actor_mode=min           default max; a tie never counts as better
+  # Not declared here; use `++` (the shipped scripts already set best_actor_data_source).
+  # Reward includes the format bonus (0.10 of 1.20 at the shipped weights); traj_success
+  # selects on solving.
   #
   # ★ The actor only, in its own `best_actor/` directory, and it deliberately does not
   # touch `latest_checkpointed_iteration.txt`: the periodic checkpoint exists to *resume*

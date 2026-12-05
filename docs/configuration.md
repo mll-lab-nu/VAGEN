@@ -237,8 +237,7 @@ and so needs the `+` prefix on the command line:
 +data.base_seed=1234
 ```
 
-Without it hydra rejects the key; written as `data.base_seed=` it is silently ignored and
-stays 0.
+Without the `+`, hydra rejects it: `Could not override 'data.base_seed'`.
 
 ### Budgets
 
@@ -451,9 +450,9 @@ trainer:
   log_val_generations: 32
   val_log_select: balanced        # balanced | first | failures | successes | worst | best
   save_best_actor: true
-  # +best_actor_metric: reward       # <var> in <var>/mean@1; e.g. traj_success
-  # +best_actor_data_source: dev     # one source, or dev; unset = every non-test source (the dev split)
-  # +best_actor_mode: max            # max | min
+  # best_actor_metric: reward        # <var> in <var>/mean@1; e.g. traj_success
+  # best_actor_data_source: dev      # one source, or dev; unset = every non-test source (the dev split)
+  # best_actor_mode: max             # max | min
   save_freq: 100                  # ★ set in vagen_multiturn.yaml; verl's own default is -1, never save
   max_actor_ckpt_to_keep: 1
   max_critic_ckpt_to_keep: 1
@@ -479,7 +478,13 @@ it, a save that fails half-way leaves the previous one whole, and a resumed run
 (`resume_mode: auto` or `resume_path`) reads the score to beat (`dev_score`) back from
 `best_actor/best.json`. A changed metric, data source or mode starts a new bar. To select
 on success rather than reward, which includes the format bonus:
-`+trainer.best_actor_metric=traj_success`.
+`++trainer.best_actor_metric=traj_success`. Override all three keys with `++`: they are not
+declared in the yaml (a bare key fails), and every shipped script already sets
+`best_actor_data_source` (`+` fails on it).
+
+`max_actor_ckpt_to_keep` / `max_critic_ckpt_to_keep` count the `global_step_*` checkpoints
+on disk, not only the ones this process saved: a resumed run also prunes the ones written
+before the resume. A step directory is removed once no role subdirectory remains.
 
 ---
 

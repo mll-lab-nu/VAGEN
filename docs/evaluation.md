@@ -68,7 +68,7 @@ With `trainer.save_best_actor: true` (the default) the actor from the best-valid
 is kept separately under `best_actor/` (weights in `best_actor/huggingface`, the step and
 `dev_score` in `best_actor/best.json`), selected on `trainer.best_actor_metric` over the
 dev (never test) data sources: by default the mean reward across them;
-`best_actor_metric=traj_success` selects on success rate.
+`++trainer.best_actor_metric=traj_success` selects on success rate.
 
 !!! warning "Put the model in the dump directory"
     Rollouts are keyed on `(env, seed, tag_id, model)` and `resume: skip_completed` skips

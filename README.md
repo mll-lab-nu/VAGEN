@@ -21,7 +21,7 @@
   <a href="https://vagen-ai.github.io/"><img src="https://img.shields.io/badge/🌐_Website-00C851?style=for-the-badge&logoColor=white" alt="Website"></a>
 </p>
 
-**VAGEN** is a **reinforcement learning (RL) framework that trains multi-turn VLM agents** (vision-language model agents) to build an internal **world model** through explicit visual state reasoning. In addition to task success, VAGEN can reinforce **StateEstimation** ("what is the current state?") and **TransitionModeling** ("what comes next?") with an LLM-as-Judge world-modeling reward. The reusable harness, environment, model, rollout, and evaluation boundaries keep those signals independent from the selected training algorithm.
+**VAGEN** is a reinforcement learning framework for **multi-turn VLM agents**. Beyond task success, it can reward the agent's **world model** reasoning: **StateEstimation** ("what is the current state?") and **TransitionModeling** ("what comes next?"), scored by an LLM judge. Harness, environment, model, rollout, and evaluation are separate modules, so these rewards are independent of the training algorithm.
 
 <div style="width:100%; overflow-x:auto;">
   <table style="width:100%;">
@@ -55,33 +55,25 @@
   </table>
 </div>
 
-We introduce **VAGEN**, a multi-turn reinforcement learning framework designed specifically for training vision-language model (VLM) agents. Built upon this framework, we propose **World Modeling RL**, a novel reinforcement learning approach that significantly improves the multi-turn performance of VLMs by explicitly supervising their worldmodel reasoning process, as shown in **Figure&nbsp;1**.
+**World Modeling RL** supervises the agent's world-model reasoning explicitly (**Figure&nbsp;1**) and treats a multi-turn task as a POMDP (**Figure&nbsp;2**).
 
-We frame multi-turn VLM agentic tasks as a Partially Observable Markov Decision Process (POMDP), shown in **Figure&nbsp;2**.
 | <img src="https://github.com/user-attachments/assets/834b32fa-9bfc-4e0f-a148-99cd6fc3141e" alt="Framework Overview" height="260"> | <img src="https://github.com/user-attachments/assets/d99ee757-ecd1-433c-8a6d-981bf383748e" alt="POMDP Formulation" height="260"> |
 |:--:|:--:|
 | <sub><b>Figure 1.</b> Overview of the VAGEN framework.</sub> | <sub><b>Figure 2.</b> POMDP formulation of multi-turn VLM agentic tasks.</sub> |
 
 
-
-
 ## News
-**[2026/08]**: Added support for Verl 0.9.0, decoupled the environment and harness layer. This is a major update. The last commit before these changes is [here](https://github.com/mll-lab-nu/VAGEN/tree/vagen-lite-verl-v0.6.1-final); please check out the tag if you need the previous codebase.
+**[2026/08]** Moved to verl 0.9.0 and split the environment and harness layers. The previous codebase is tagged [`vagen-lite-verl-v0.6.1-final`](https://github.com/mll-lab-nu/VAGEN/tree/vagen-lite-verl-v0.6.1-final).
 
-**[2026/02]** We have migrated the `main` branch to VAGEN-Lite, a lightweight and clean reimplementation built on VERL agent-loop for easy customization and stable performance. For the previous full-featured release, please visit the [vagen-legacy](https://github.com/mll-lab-nu/VAGEN/tree/vagen-legacy) branch.
+**[2026/02]** `main` is now VAGEN-Lite. The previous full-featured release is on the [vagen-legacy](https://github.com/mll-lab-nu/VAGEN/tree/vagen-legacy) branch.
 
-**[2025/12]** Introducing [VAGEN-Lite](https://github.com/mll-lab-nu/VAGEN/tree/vagen-lite): a lightweight and clean reimplementation of VAGEN, built on the VERL agent-loop for easy customization and stable performance.
+**[2025/12]** Released [VAGEN-Lite](https://github.com/mll-lab-nu/VAGEN/tree/vagen-lite), a lightweight reimplementation on the verl agent loop.
 
-**[2025/09]** VAGEN is accepted by Neurips 2025
+**[2025/09]** VAGEN is accepted at NeurIPS 2025.
 
-**[2025/04]** We've introduced a new modular design for environments and services in VAGEN:
-- Enhanced environment framework for easier creation of custom environments
-- New service architecture for efficient distributed training
-- Check out our new guides:
-  - [Creating Environments](./docs/custom-environment.md): New environment protocol.
-  - [Creating Services](./vagen/envs/_common/remote/README.md): We support hosting environments in a separate process
+**[2025/04]** Modular environments and services: see [Creating Environments](./docs/custom-environment.md) and [Creating Services](./vagen/envs/_common/remote/README.md) (environments hosted in a separate process).
 
-**[2025/03]** We release VAGEN, a multi-turn reinforcement learning framework for training VLM Agents!
+**[2025/03]** Released VAGEN.
 
 ## Installation
 
@@ -96,32 +88,28 @@ cd VAGEN
 bash scripts/install.sh  # SGLang 0.5.13 (default)
 ```
 
-`scripts/install.sh` initializes the pinned `verl` submodule (VAGEN's verl 0.9 fork,
+`scripts/install.sh` checks out the pinned `verl` submodule (the verl 0.9 fork
 [JamesKrW/verl `vagen-main`](https://github.com/JamesKrW/verl/tree/vagen-main)) and installs
-the CUDA 13 stack: Torch 2.11.0, SGLang 0.5.13, Transformers 5.8.1, and TransferQueue 0.1.9
-(used only by `trainer.use_v1=true`). It is safe to re-run; `SKIP_ENGINE=1` keeps and
-verifies an existing rollout engine.
-
-To use vLLM instead:
+the CUDA 13 stack: Torch 2.11.0, SGLang 0.5.13, Transformers 5.8.1, and TransferQueue 0.1.9 (only used with
+`trainer.use_v1=true`). It is safe to re-run; `SKIP_ENGINE=1` keeps and verifies an existing
+rollout engine. For vLLM:
 
 ```bash
 BACKEND=vllm bash scripts/install.sh    # vLLM 0.22.0
 ```
 
-Do not install vLLM and SGLang in the same environment: they require incompatible
-`flashinfer` builds. Training examples default to SGLang; select vLLM explicitly when
-needed.
+Keep vLLM and SGLang in separate environments (their `flashinfer` builds conflict).
+Training examples default to SGLang; pick vLLM explicitly.
 
-Supported environments are listed in `vagen/configs/env_registry.yaml`: `Sokoban`,
-`FrozenLake`, `SpatialGym`, `PrimitiveSkill`, and `RemoteEnv` (used by Navigation).
-
-Some need their own setup: [spatial_gym](vagen/envs/spatial_gym/README.md) (dataset
-download), [navigation](vagen/envs/navigation/README.md) (AI2-THOR), and
+Environments (`vagen/configs/env_registry.yaml`): `Sokoban`, `FrozenLake`, `SpatialGym`,
+`PrimitiveSkill`, and `RemoteEnv` (used by Navigation). Extra setup is needed for
+[spatial_gym](vagen/envs/spatial_gym/README.md) (dataset),
+[navigation](vagen/envs/navigation/README.md) (AI2-THOR), and
 [primitive_skill](vagen/envs/primitive_skill/README.md) (ManiSkill).
 
-Environment responses share one protocol. Structured world-model output is
-`<perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>`;
-the compact form is `<think>...</think><answer>...</answer>`. See
+All environments expect
+`<perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>`,
+or the compact `<think>...</think><answer>...</answer>`; see
 [Configuration](docs/configuration.md#prompt_format).
 
 
@@ -166,11 +154,10 @@ bash examples/train/sokoban/train_default_gae_internvl35_2b.sh \
   trainer.val_only=true trainer.save_freq=-1 trainer.test_freq=-1
 ```
 
-See [Configuration](docs/configuration.md) for harnesses, estimators, model-specific flags,
-and state-reward settings. Training keeps the established V0 path by default. Append
-`trainer.use_v1=true full_determinism=False` to any launcher to select verl V1 `colocate_async`; see
-[Colocated asynchronous training](docs/colocate-async.md) for its queue, straggler, and
-token-reward contracts.
+See [Configuration](docs/configuration.md) for harnesses, estimators, model flags, and
+state rewards. Training uses verl's V0 trainer by default; append
+`trainer.use_v1=true full_determinism=False` for V1 `colocate_async`
+([Colocated asynchronous training](docs/colocate-async.md)).
 
 ### Evaluation
 
@@ -185,12 +172,9 @@ MODEL_PATH=Qwen/Qwen2.5-VL-3B-Instruct \
 bash examples/evaluate/sokoban/run_eval.sh
 ```
 
-Each environment provides `sglang/` and `vllm/` launchers. See
-[Evaluation](vagen/evaluation/README.md) for configuration details.
+Each environment has `sglang/` and `vllm/` launchers; see [Evaluation](vagen/evaluation/README.md).
 
 ## Repository Layout
-
-VAGEN separates stable orchestration from selectable implementations:
 
 ```text
 vagen/
@@ -200,64 +184,26 @@ vagen/
 ├── models/                  # model-family adaptation
 ├── rollout/                 # framework-independent episode execution
 ├── evaluation/              # standalone evaluation and backend plugins
-└── training/                # VERL agent-loop and trainer integration
+└── training/                # verl agent-loop and trainer integration
 ```
 
-Extension axes use `axis/_common/` for shared contracts and one directory per concrete
-implementation. Import shared APIs from the axis facade, such as `vagen.envs`,
-`vagen.harness`, or `vagen.algorithms`. Training-only integration lives under
-`vagen.training`; framework-independent rollout code lives under `vagen.rollout`.
-Shared environment reward machinery lives under `vagen/envs/_common/rewards/`, while
-an environment-specific reward specification stays beside that environment.
-Keep `_common` limited to contracts and helpers genuinely reused by multiple
-implementations. A selectable implementation owns its actual control flow in its own
-directory, and cross-package consumers import through the axis facade.
+Each extension package (`envs`, `harness`, `algorithms`) has a `_common/` directory for
+shared contracts and one directory per implementation; import through the package
+(`vagen.envs`, ...). Shared reward code is in `vagen/envs/_common/rewards/`; an
+environment's own reward spec stays in that environment's directory.
 
 ## Custom Environment
 
-To train on your own environment, follow the steps below.
+1. Subclass `GymImageEnv` (`from vagen.envs import GymImageEnv`); see
+   [`sokoban_env.py`](vagen/envs/sokoban/sokoban_env.py).
+2. Register it in `vagen/configs/env_registry.yaml`.
+3. Write train/val configs, e.g. from
+   [`train_sokoban_vision.yaml`](examples/train/sokoban/train_sokoban_vision.yaml) and
+   [`test_sokoban_vision.yaml`](examples/train/sokoban/test_sokoban_vision.yaml).
+4. Copy a training script such as
+   [`train_default_gae_qwen25vl3b.sh`](examples/train/sokoban/train_default_gae_qwen25vl3b.sh).
 
-
-### 1. Create Your Environment Class
-
-* Import `GymImageEnv` from the environment facade:
-
-  ```python
-  from vagen.envs import GymImageEnv
-  ```
-
-  The shared contract lives under [`vagen/envs/_common`](vagen/envs/_common/).
-* Refer to Sokoban for a full implementation example:
-
-  * [`vagen/envs/sokoban/sokoban_env.py`](vagen/envs/sokoban/sokoban_env.py)
-
-
-### 2. Register the Environment
-
-Add your environment entry to:
-
-```yaml
-vagen/configs/env_registry.yaml
-```
-
-### 3. Create Configuration Files
-
-Prepare training and validation configs:
-
-* `train.yaml`
-* `val.yaml`
-
-You can follow the Sokoban examples as templates:
-
-* [`examples/train/sokoban/train_sokoban_vision.yaml`](examples/train/sokoban/train_sokoban_vision.yaml)
-* [`examples/train/sokoban/test_sokoban_vision.yaml`](examples/train/sokoban/test_sokoban_vision.yaml)
-
-
-### 4. Create a Training Script
-
-Write your training script based on:
-
-* [`examples/train/sokoban/train_default_gae_qwen25vl3b.sh`](examples/train/sokoban/train_default_gae_qwen25vl3b.sh)
+Details: [Custom Environment](docs/custom-environment.md).
 
 ## Custom Advantage Estimator
 
@@ -280,20 +226,11 @@ implementation directories under [`vagen/algorithms`](vagen/algorithms/) for exa
 
 ## Custom Harness
 
-A **harness** is the reusable agent loop. It owns the message list, calls
-`client.create(messages)`, steps the environment with the returned response, and stops
-when the environment terminates or truncates. `concat`, `no_concat`, and `compact` differ
-only in how they build that message list.
-
-**Anything that subclasses `BaseEnv` or `BaseHarness` works in both training and evaluation
-without changing either.** A harness uses the small `create`/`size` client surface and the
-environment step contract. It never builds token masks, VERL rows, or reward mappings:
-those belong to the inference client and rollout scoring seam.
-
-A harness also doesn't assume the conversation is kept on the client side. That leaves room
-to add a backend that keeps it on the server instead (OpenAI's `previous_response_id`, an
-SGLang session, a vLLM prefix cache) without rewriting any harness. No backend shipped today
-does that — they all re-send the whole message list every turn.
+A **harness** is the agent loop: it owns the message list, calls `client.create(messages)`,
+and steps the environment until it terminates or truncates. `concat`, `no_concat`, and
+`compact` differ only in how they build the message list. A harness never touches token
+masks, verl rows, or rewards, so **any `BaseEnv` or `BaseHarness` subclass works in both
+training and evaluation unchanged.**
 
 ```python
 from vagen.harness import BaseHarness, register_harness
@@ -318,16 +255,13 @@ class MyHarness(BaseHarness):
             ])
 ```
 
-Training and evaluation both read a `harness` key, and both accept either a registered name
-or an import path. What differs is who imports your module:
+Both training and evaluation read a `harness` key (a registered name or an import path):
 
 ```yaml
 # training -- vagen/configs/vagen_multiturn.yaml, or a -o override
 trainer:
   harness: mine
-  # verl builds a registry per worker process, so the module has to be imported inside each
-  # one. That is what this is for; without it the decorator never runs and the name is
-  # unknown:
+  # each verl worker must import your module, or the name is unknown:
   #   actor_rollout_ref.model.external_lib=mypkg.harnesses
 ```
 
@@ -338,60 +272,41 @@ envs:
     harness: mypkg.harnesses:MyHarness   # an import path, not a bare name
 ```
 
-In evaluation, use the import path. The `@register_harness` decorator only runs if
-something imports your module, and `run_eval` has no `external_lib` setting to make that
-happen — so a bare `harness: mine` fails with:
-
-```
-unknown harness 'mine'; choose from ['compact', 'concat', 'no_concat']
-```
-
-Give the import path instead and VAGEN imports the module itself. This is why the import
-path is supported at all: a new harness is usually tried in evaluation first, where
-everything is configured in yaml and no decorator has had a chance to run.
-
-The public contract and registry are exported by [`vagen/harness`](vagen/harness/), with
-shared internals under `_common/` and one directory per implementation.
+Evaluation has no `external_lib`, so nothing imports your module and a bare `harness: mine`
+fails with `unknown harness 'mine'`. Use the import path; VAGEN imports it for you.
 
 ## More Customization
 
 See the [Documentation](https://vagen.readthedocs.io/) for more customization options:
 
 - [Custom Filter](https://vagen.readthedocs.io/en/latest/custom-filter/) — Trajectory filtering (e.g., Reward Variance (RV) filter in [RAGEN](https://github.com/RAGEN-AI/RAGEN))
-- [Custom Metric](https://vagen.readthedocs.io/en/latest/custom-metric/) - Add W&B logging metrics
-- [Configuration](https://vagen.readthedocs.io/en/latest/configuration/) - Training configuration reference
+- [Custom Metric](https://vagen.readthedocs.io/en/latest/custom-metric/) — Add W&B logging metrics
+- [Configuration](https://vagen.readthedocs.io/en/latest/configuration/) — Training configuration reference
 
 ## Useful Configs
-refer to `vagen/configs/vagen_multiturn.yaml`
+Training defaults are in `vagen/configs/vagen_multiturn.yaml`.
 
 ### No Concat Mode
 ```yaml
-# Enable no concat mode: input is system prompt + current step observation
+# no_concat: the input is the system prompt + the current observation
 trainer:
   harness: no_concat        # concat | no_concat | compact
-  model_adapter: auto       # detects qwen | internvl | glm; VERL remains the transport
+  model_adapter: auto       # detects qwen | internvl | glm; verl remains the transport
 
-# no_concat and compact put one episode in several rows, so the advantage estimator has
-# to be one that stitches them back together. verl's own `gae`/`grpo` score a row at a
-# time and would drop every turn's credit at the row boundary; the trainer refuses that
-# pairing at startup rather than training on it.
+# no_concat/compact split an episode across rows, so the estimator must stitch rows back
+# together; verl's `gae`/`grpo` don't, and the trainer refuses them at startup.
 algorithm:
-  adv_estimator: default_gae       # or turn_level_gae | token_level_gae
-                                   #    | trajectory_grpo
-  # default_gae is the vanilla baseline: the episode's whole reward lumped onto its
-  # last token, which is what single-turn RLHF does. It stitches rows like the others,
-  # so it stays comparable under no_concat and compact where verl's `gae` would not.
+  adv_estimator: default_gae       # or turn_level_gae | token_level_gae | trajectory_grpo
+  # default_gae: the whole episode reward on the last token (vanilla baseline)
 
 ```
 
 ### Image Logging
 ```yaml
-# Warning:
-# - If you set a training-data rollout dir AND enable image logging, training images will also be dumped to disk.
-#   This can consume a large amount of storage very quickly. Monitor disk usage and consider cleanup/limits.
+# With a training rollout dir set, this also dumps every training image: watch disk usage.
 trainer:
   log_image:
-    enable: false      # true can enable saving rollout/validation images to disk
+    enable: false      # save rollout/validation images to disk
     max_pending: 2     # max concurrent async image dump tasks
     png_compress_level: 0  # PNG compression (0 = fastest, 9 = smallest)
 ```
@@ -401,19 +316,17 @@ trainer:
 # export HF_TOKEN=xxx
 huggingface_hub:
   hf_save_freq: null   # upload every N steps (must be a multiple of trainer.save_freq); null = disabled
-  repo_id: vagen-training   # the shipped default; enabling upload with it unchanged
-                          # pushes to a repo of that name under your account
+  repo_id: vagen-training   # default; a bare name means <your account>/vagen-training
   private: false
 ```
 
 ### Training Data Filtering
 ```yaml
-
 filter:
-  name: reward_variance_top_p # registered by vagen.training.filters
-  filter_kwargs: 
-    top_p: 0.9 
-  enable: False # set to true to enable filtering, recommended for GRPO training
+  name: reward_variance_top_p   # registered by vagen.training.filters
+  filter_kwargs:
+    top_p: 0.9
+  enable: False                 # recommended for GRPO
 ```
 
 
