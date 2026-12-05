@@ -74,8 +74,8 @@ plus one generation closes every conversation after a single turn, raises
 `compact_budget=400` with a 589-token sokoban system prompt.
 
 There is no static check, and there deliberately isn't one: the threshold depends on the
-system prompt, which `vagen/harness/budget.py` cannot see, and a version of the check that
-guessed refused three configurations that demonstrably run. The runtime error names this as
+system prompt, which `vagen/harness/_common/budget.py` cannot see, and a version of the
+check that guessed refused three configurations that demonstrably run. The runtime error names this as
 the likely cause, but the symptom arrives after the allocation is up.
 
 If a compact run empties its batch immediately, suspect this number first. 1200 is what
