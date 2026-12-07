@@ -52,8 +52,14 @@ def tokens_covering(span: tuple[int, int], offsets: list[int]) -> list[int]:
 
 
 def tagged_span(text: str, tag: str) -> tuple[int, int] | None:
-    """Character span of the content inside ``<tag>...</tag>``, if present."""
-    match = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
+    """Character span of the content inside the last ``<tag>...</tag>``, if present.
+
+    The last opening tag, because a canonical response ends with its structured sections
+    and their content may not contain a canonical tag; earlier occurrences, closed or not,
+    are drafts in a native-thinking prefix.
+    """
+    start = text.rfind(f"<{tag}>")
+    match = re.compile(rf"<{tag}>(.*?)</{tag}>", re.DOTALL).match(text, start) if start >= 0 else None
     return match.span(1) if match else None
 
 

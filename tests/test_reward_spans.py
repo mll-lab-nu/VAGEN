@@ -48,6 +48,12 @@ def test_a_token_straddling_the_boundary_is_included():
     assert tokens_covering((1, 5), offsets) == [0, 1, 2]
 
 
+def test_the_last_section_is_the_one_located():
+    for draft in ("<perception>draft</perception>", "<perception>unclosed draft"):
+        text = draft + "</think><perception>final</perception>"
+        assert text[slice(*tagged_span(text, "perception"))] == "final"
+
+
 def test_an_absent_tag_is_none_not_an_empty_span():
     """None means 'the agent did not describe anything', which earns no reward; an empty
     span would silently credit token zero."""

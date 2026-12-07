@@ -490,6 +490,23 @@ async def test_legacy_or_reordered_wm_never_reaches_the_judge():
 
 
 @pytest.mark.asyncio
+async def test_drafts_in_native_thinking_are_not_what_gets_scored():
+    action = "<perception>draft</perception><prediction>draft</prediction></think>" + _wm()
+    judge = Judge(BOX, BOX)
+    w = _wrapper(
+        Env(BOX, BOX),
+        judge,
+        enabled={"state_estimation": 1.0, "transition_prediction": 1.0},
+    )
+
+    _, vector, _, _ = await w.step(action, [ord(c) for c in action], CharTokenizer())
+
+    assert judge.prompts == ["A", "B"]
+    paid = [i for i, v in enumerate(vector[:-1]) if v]
+    assert [action[i] for i in paid] == ["A", "B"]
+
+
+@pytest.mark.asyncio
 async def test_both_descriptions_of_a_turn_go_out_in_one_batch():
     """★ Two round trips per turn would double the judge's latency on the critical path
     of every rollout."""
