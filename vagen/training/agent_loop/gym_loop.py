@@ -1,12 +1,8 @@
 """One gym agent loop for every context policy.
 
-Replaces the pair of near-identical loops -- 427 lines for concat, 304 for no-concat --
-whose only real differences were how much history went into the prompt and whether a
-turn produced one row or many. Both are now the harness's answer to a single question
-(§4), so there is one loop.
-
-What is left here is the glue verl needs: build the environment, adapt it to the runner's
-contract, and turn the client's rows into ``AgentLoopOutput``.
+How much history goes into the prompt, and whether a turn produces one row or many, is
+the harness's decision, so there is one loop. What is left here is the glue verl needs:
+build the environment, adapt it to the runner's contract, and turn the client's rows into ``AgentLoopOutput``.
 """
 
 from __future__ import annotations
@@ -27,7 +23,7 @@ from vagen.training.agent_loop.verl_client import VerlClient
 from vagen.harness import budget_mode, build_harness, resolve_harness
 from vagen.harness.compact import CompactHarness
 from vagen.harness._common.budget import (
-    Budgets, check as check_budgets, context_limits, default_env_response,
+    Budgets, check as check_budgets, context_limits, DEFAULT_MAX_ENV_RESPONSE,
     default_summary_budget,
 )
 from vagen.models import (
@@ -35,14 +31,11 @@ from vagen.models import (
     vision_sentinel_ids,
 )
 from vagen.rollout import EpisodeUnusable, run_episode
-from vagen.envs._common.adapter import GymEnvAdapter, _accepts_response
+from vagen.envs._common.adapter import GymEnvAdapter
 from vagen.training.tq_utils import ROLLOUT_SOURCE, trajectory_identity
 
 logger = logging.getLogger(__file__)
 logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
-
-# Which environments can have their reasoning scored is no longer a table here: each
-# environment declares its own `STATE_REWARD_SPEC`. See `envs/_common/rewards/factory.py`.
 
 
 class SampledVisionToken(EpisodeUnusable, ValueError):
@@ -90,12 +83,8 @@ def _spans_within(spans, keep: int) -> tuple[list[tuple[int, int]], int]:
     return out, safe_end
 
 
-# Registered under both names: the dataset emits "gym_agent"
-# (gym_agent_dataset.py) and that is what actually dispatches, via
-# configs/agent_v2.yaml. "gym_agent_v2" is the decorator's own name and
-# nothing selects it -- kept so a config that does still resolves.
+# The name the dataset emits and configs/agent_v2.yaml dispatches on.
 @register("gym_agent")
-@register("gym_agent_v2")
 class GymLoop(VagenGymAgentLoopBase):
     """Runner + harness + client. The mode comes from config, not from the class."""
 
@@ -178,13 +167,7 @@ class GymLoop(VagenGymAgentLoopBase):
         try:
             result = await run_episode(env, harness, client, seed=kwargs["seed"],
                                        max_turns=max_turns)
-            # ★ `_outputs` is inside the guard, not after it. It calls
-            # `_refuse_sampled_vision_tokens`, which raises `SampledVisionToken` -- an
-            # `EpisodeUnusable` whose whole point is to cost one rollout rather than the
-            # run. Built outside, it escaped instead: `sokoban_turn_nosr_fmt` died at step
-            # 99 of 401 after 2h33m because one rollout sampled an image token. The
-            # exception class, the docstring and the handler all said "drop the episode";
-            # only the placement of one line said otherwise.
+            # Inside the guard: `_outputs` can raise SampledVisionToken (EpisodeUnusable).
             return self._outputs(client, env, result, kwargs, episode_id, harness)
         except EpisodeUnusable as exc:
             # This rollout cannot be finished, and that is evidence about this rollout
@@ -350,14 +333,11 @@ class GymLoop(VagenGymAgentLoopBase):
         expensive version of another one and reports nothing at all.
         """
         mode = self._harness_mode()
-        # ★ compact_budget is optional, and the budget checker says so in the text it
-        # prints ("leave it unset and let the response region decide"). `int(None)` is a
-        # TypeError, which is not EpisodeUnusable, so it escaped GymLoop.run into
-        # asyncio.gather and took the whole batch -- on every episode of every step,
-        # naming nothing. The unset case is the one the code recommends.
+        compacting = issubclass(resolve_harness(mode), CompactHarness)
+        # compact_budget is optional; unset means the response region is the trigger.
         m = None
         summary_budget = None
-        if issubclass(resolve_harness(mode), CompactHarness):
+        if compacting:
             configured_m = self.config.trainer.get("compact_budget", None)
             m = int(configured_m) if configured_m else None
             configured = self.config.trainer.get("compact_summary_budget", None)
@@ -381,30 +361,17 @@ class GymLoop(VagenGymAgentLoopBase):
             summary_budget=summary_budget,
             summary_request_len=self._summary_request_len(),
         )
-        # Derived from what the mode has left rather than defaulted to a constant, so an
-        # env config that does not declare it is still bounded -- by the largest value
-        # that would have passed the checks below.
-        b = replace(b, env_response=int(env_response) if env_response
-                    else default_env_response(budget_mode(mode), b))
+        b = replace(b, env_response=int(env_response) if env_response else DEFAULT_MAX_ENV_RESPONSE)
         check_budgets(budget_mode(mode), b)
 
-        # Every mode gets the region and the floor. Passing them to compaction alone
-        # left `_left()` as None for the other two, so nothing bounded their generation
-        # by the room left and nothing stopped them when it ran out -- concat then filled
-        # past its region and the batch-boundary cut took model turns with it, losing the
-        # reward on them. Measured: 62 of 182 admitted concat configs lost reward.
-        # The floor is the smallest generation worth making, and it must never be a large
-        # fraction of the region. `per_turn` falls back to the whole response length when
-        # the env config declares no per-turn budget -- a supported case -- and using that
-        # as the floor makes `exhausted()` true after a single token: every concat episode
-        # then stops at turn one, marked truncated, with a perfectly well-formed row and
-        # nothing reporting it.
-        #
-        # Erring small is the safe direction. Too small only allows a squeezed generation,
-        # which the truncation handles; too large silently deletes the episode.
+        # Every mode gets the region (so generation is bounded by the room left) and a
+        # floor, the smallest generation worth making. The floor must stay a small
+        # fraction of the region: `per_turn` can be the whole response length, and a floor
+        # that large would end every episode after one turn. Erring small is safe -- a
+        # squeezed generation is handled by truncation.
         room = dict(response_len=self.response_length,
                     floor=min(per_turn, max(1, self.response_length // 4)))
-        if issubclass(resolve_harness(mode), CompactHarness):
+        if compacting:
             # compact_budget is an optional second trigger on top of the region.
             return build_harness(
                 mode, budget=m, summary_budget=summary_budget,
@@ -434,52 +401,27 @@ class GymLoop(VagenGymAgentLoopBase):
             if callable(finalize_state_scores)
             else dict(getattr(env, "state_scores", {}))
         )
-        # One row is one conversation. Ordered from 0 in the order they were opened --
-        # group / episode ids only identify, but conversations and turns are a sequence,
-        # so they read as 0,1,2. Enumerating rows as "turn_idx" was the old bug: it
-        # numbered conversations and called them turns, which is only the same thing
-        # under no_concat.
+        # One row is one conversation, numbered by the ordinal it was opened with.
         for row in rows:
             conversation_id = row.ordinal
             images = client.images(row.conversation_id)
-            # Both sides can carry image placeholders: the prompt holds the opening
-            # observation, and in concat mode the response region holds every later one,
-            # appended between turns as unmasked context. A raw slice of either can land
-            # inside a placeholder run while multi_modal_data still ships every image,
-            # and the model then dies in the attention on a shape that names neither.
-            # verl refuses to slice a multimodal sequence; we defer to the same rule
-            # rather than keeping a second, quieter policy here.
-            #
-            # Text overflows raise here too, which is not verl's default. A dataset
-            # prompt that does not fit is trimmed and the sample is still the sample;
-            # an episode that does not fit is a different episode after trimming. The
-            # window running out is precisely the condition the context policies exist
-            # to answer, so hitting it means the policy and the budget disagree -- a
-            # thing to fix, not to train through.
+            # A raw slice can land inside an image-placeholder run, so (like verl) a
+            # multimodal sequence is never sliced. Text overflows raise too: an episode
+            # that does not fit means the context policy and the budget disagree.
             mm = bool(images)
-            # Only built when it will be read: the hint asks config what mode is running,
-            # and paying for that on every row of every episode to describe a failure
-            # that almost never happens is the wrong way round.
             over = (len(row.prompt_ids) > self.prompt_length
                     or len(row.response_ids) > self.response_length)
-            hint = self._overflow_hint() if over else ""
+            hint = self._overflow_hint() if over else ""  # only built when it will be read
 
-            # The prompt still refuses to be cut, and that is not asymmetry for its own
-            # sake: this region is the *opening call* -- system prompt plus the first
-            # observation, plus a summary under compaction. There is nothing old in it to
-            # drop, so a left cut takes the instructions. The client's opening ceiling
-            # already bounds it, so reaching here means something upstream is wrong.
+            # The prompt is the opening call (system prompt + first observation, plus a
+            # summary under compaction); a cut would take the instructions.
             prompt_ids = cap_token_ids(
                 row.prompt_ids, self.prompt_length, multimodal=mm, keep="tail",
                 what="prompt", budget_name="data.max_prompt_length",
                 on_overflow="raise", hint=hint,
             )
-            # The response is truncated rather than refused. Budget-aware generation is
-            # what should keep it inside the region; this is the backstop for when the
-            # environment returns more than anyone planned for, and refusing there makes
-            # a long-tail rollout impossible to debug. What gets cut is context: the
-            # model's own tokens are bounded by max_new_tokens, so only observations can
-            # overflow, and observations are mask 0 and carry no reward.
+            # The response is truncated rather than refused: only observations (mask 0)
+            # can overflow, since the model's own tokens are bounded by max_new_tokens.
             self._refuse_sampled_vision_tokens(row)
             prompt_frames, response_frames = self._split_frames(row.prompt_ids, images)
             response_ids, response_frames = self._truncate_response(
@@ -487,53 +429,38 @@ class GymLoop(VagenGymAgentLoopBase):
             images = prompt_frames + response_frames
             keep = len(response_ids)
             spans, safe_end = _spans_within(row.response_spans, keep)
-            # Whatever is left of a dropped turn is context, not an action. Left at
-            # mask 1 it trains as a decision the model never finished making.
+            # Whatever is left of a dropped turn is context, not an action.
             mask = list(row.response_mask[:keep])
             scores = list(row.scores[:keep])
             for i in range(safe_end, len(mask)):
                 mask[i] = 0
-                # ★ The scores go with the mask, not just the mask. A *scalar* env reward
-                # sits at the turn's last token and is clipped away with the span, so that
-                # half looked fixed. A *vector* reward (state_reward) is spread over tokens
-                # near the turn's start, so it survives the `[:keep]` slice while the mask
-                # above it is zeroed: the estimators gather only mask-1 positions and drop
-                # it, but `token_level_scores` still carries it -- into critic/score/mean,
-                # into the custom metrics, and into the STARPO-S filter's per-sample reward,
-                # which decides which groups survive. Reported reward then exceeds trained
-                # reward with nothing reporting the gap.
+                # The scores go with the mask: a state reward near a dropped turn's start
+                # would otherwise survive in token_level_scores (metrics, filter) while
+                # never being trained on.
                 scores[i] = 0.0
             outputs.append(
                 AgentLoopOutput(
                     prompt_ids=prompt_ids,
                     response_ids=response_ids,
                     response_mask=mask,
-                    # "images", plural. Upstream renamed this key; the singular form is
-                    # silently ignored, so the processor is handed no pictures, the
-                    # forward pass gets image-pad tokens with no vision features and
-                    # text position ids, and Qwen skips the masked_scatter rather than
-                    # complaining. The rollout still sees the frames -- only the model
-                    # being optimised is blind.
+                    # "images", plural: verl silently ignores the singular key.
                     multi_modal_data={"images": images} if images else {},
-                    # Numeric zero cannot distinguish "the backend omitted logprobs"
-                    # from a legitimate probability-1 token.  The tape carries that
-                    # provenance explicitly; ``any(logprobs)`` incorrectly dropped
-                    # valid all-zero GLM responses and broke mixed batches.
+                    # Zero logprobs are legitimate (probability-1 tokens); completeness is
+                    # recorded explicitly on the tape.
                     response_logprobs=(row.logprobs[:keep]
                                        if getattr(row, "logprobs_complete", any(row.logprobs))
                                        else None),
-                    # The sum is what verl's own metrics read; the vector below is what
-                    # actually trains. Both, because they answer different questions.
+                    # verl's metrics read the sum; `per_token_reward` is what trains.
                     reward_score=float(sum(scores)),
                     num_turns=1,
                     metrics={},
                     extra_fields={
+                        # Every row publishes the same keys: verl reads the key set off
+                        # row 0 and indexes every other row with it. Missing measurements
+                        # are NaN, not absent and not 0.
                         "reward_extra_info": {
                             "traj_success": float(env.success),
-                            # Persist the dataset seed so validation trajectories can be
-                            # replayed against the exact generated map. This is essential
-                            # for proving that an apparent policy improvement is visual
-                            # adaptation rather than a fixed macro exploiting map priors.
+                            # Lets validation trajectories be replayed on the exact map.
                             "env_seed": int(kwargs.get("seed", -1)),
                             "state_reward_episode_mean": float(
                                 getattr(env, "state_reward_aggregation", "per_turn")
@@ -542,111 +469,45 @@ class GymLoop(VagenGymAgentLoopBase):
                             "state_reward_horizon": float(
                                 getattr(env, "state_reward_horizon", 1)
                             ),
-                            # Always present, so the metric exists even in runs where the
-                            # agent never described anything.
                             **{
                                 f"{k}_reward": v
                                 for k, v in state_scores.items()
                             },
-                            # Fraction of the episode's turns the environment judged
-                            # well-formed. NaN, not absent, when the environment does not
-                            # report one -- see the note on a stable key set below.
-                            # getattr, not attribute access: `env` here is whatever the
-                            # runner was handed, and the tests' fakes are not the adapter.
+                            # Fraction of turns the environment judged well-formed.
+                            # getattr: `env` may be a test fake rather than the adapter.
                             "format_correct_rate": (
                                 getattr(env, "turns_well_formed", 0) / getattr(env, "turns_seen", 0)
                                 if getattr(env, "reports_format", False) and getattr(env, "turns_seen", 0)
                                 else float("nan")
                             ),
-                            # ★ How much the model itself wrote, per turn. `response_spans`
-                            # is exactly the model-emitted region -- the same thing the
-                            # response mask marks -- so this counts generated tokens and
-                            # nothing else.
-                            #
-                            # `response_length/mean` cannot answer this: it measures the
-                            # whole response *region*, which also carries the observations
-                            # interleaved between turns. On vision Sokoban an observation
-                            # is 49-144 image tokens, so that metric moves when the
-                            # environment renders differently and dilutes the thing we
-                            # actually watch for -- whether the policy is getting more
-                            # verbose. Every collapse in the 0809 sweep showed up first as
-                            # a length jump, and this is the number that would have said
-                            # whether the jump was the model or the scenery.
+                            # Tokens the model itself wrote per turn. `response_length/mean`
+                            # also counts the interleaved observations, so it cannot tell
+                            # a more verbose policy from a different rendering.
                             "model_tokens_per_turn": (
                                 sum(int(e) - int(b) for b, e in spans) / max(1, len(spans))
                                 if spans else float("nan")
                             ),
                         },
-                        # ★ Every row publishes the same reward_extra_info keys, always.
-                        # verl reads the key set off ROW 0 and then indexes every other row
-                        # with it (agent_loop.py: `reward_extra_keys =
-                        # list(reward_extra_infos[0].keys())`), so a row that omits a key
-                        # either loses the metric for the whole batch or raises KeyError and
-                        # takes the training step -- depending on which episode happens to
-                        # land at index 0, i.e. nondeterministically.
-                        #
-                        # Two reachable producers of a mixed key set: an environment that
-                        # crashed (GymEnvAdapter.step returns {"env_error": True} with no
-                        # format_correct), and spatial_gym, which never reports
-                        # format_correct at all while the other four environments do. Any
-                        # batch mixing them hit this every step.
-                        #
-                        # NaN rather than 0: "this environment does not measure it" is not
-                        # "it was never well-formed", and a mean over NaN is visibly NaN
-                        # rather than quietly depressed.
                         "image_data": images,
-                        # Static per-episode facts for offline consumers of the rollout
-                        # dump.  Deliberately separate from reward_extra_info: string
-                        # identifiers are metadata, not metrics to aggregate.
+                        # Static per-episode facts for the rollout dump; metadata, not metrics.
                         "rollout_metadata": dict(rollout_metadata),
-                        "last_turn": row is rows[-1],
-                        # `row is rows[-1]`, not `conversation_id == len(rows) - 1`:
-                        # conversation_id is the ordinal assigned when the conversation
-                        # was opened, and a conversation the model never spoke in is
-                        # dropped without returning its number. Comparing an ordinal to
-                        # a count then flags the wrong row -- ordinals [0,2,3] with
-                        # len(rows)==3 marks the middle one and misses the last.
-                        # Per-token scores, capped alongside the response they index.
-                        # Not named token_level_scores: extra_fields become non-tensor
-                        # columns, and verl already has a *tensor* of that name, so the
-                        # two collide when the batch is converted for the critic.
-                        # verl otherwise places one scalar at the final token, which
-                        # erases which span earned what -- the whole point of scoring
-                        # <perception> and <prediction> where they are written.
+                        # Per-token scores, capped with the response they index. Not named
+                        # token_level_scores, which would collide with verl's tensor.
                         "per_token_reward": scores,
-                        # True when this conversation ended because the context filled
-                        # up and the model was asked to summarise -- not because the
-                        # environment stepped. The next conversation's first action sees
-                        # the same world state this row's summary saw, so an estimator
-                        # that discounts turn-to-turn must not charge this seam as a
-                        # transition. See `BaseHarness.summarised_conversations`.
+                        # The conversation ended in a compaction summary, not an env step.
                         "ends_with_summary": row.conversation_id in harness.summarised_conversations,
                         "episode_id": episode_id,
                         "group_idx": kwargs["group_idx"],
                         "traj_idx": kwargs["traj_idx"],
                         "turn_idx": conversation_id,
-                        # Which conversation this row belongs to. An episode can span
-                        # several: compaction ends one and opens the next, and the
-                        # episode log has to show them as one story with a seam, not as
-                        # unrelated rows.
                         "conversation_id": conversation_id,
-                        #: (start, end) per turn within this conversation, so turn ids
-                        #: restart at 0 in each one rather than running on across the
-                        #: episode.
-                        # Clipped with the response they index. Emitting them whole after
-                        # a truncation leaves spans pointing past the end, and the only
-                        # thing that noticed was a range check downstream that silently
-                        # dropped the turns they described.
+                        # (start, end) per turn within this conversation, clipped with the
+                        # response they index.
                         "response_spans": spans,
-                        # How many turns the episode actually ran. num_turns above is 1
-                        # per row by construction, and in concat mode an episode is one
-                        # row -- so without this the only turn count anything can see
-                        # says every episode was a single turn.
+                        # num_turns is 1 per row by construction; this is the real count.
                         "episode_turns": int(result.turns),
-                        # V1 uses these tags to measure and bound policy staleness.  A
-                        # concat conversation can span several abort/resume cycles, so
-                        # the tape records the full version interval, not only the last
-                        # generation call.
+                        # The policy-version interval this row was generated under (V1
+                        # staleness); a conversation can span several abort/resume cycles.
                         "min_global_steps": getattr(row, "min_global_steps", None),
                         "max_global_steps": getattr(row, "max_global_steps", None),
                     },

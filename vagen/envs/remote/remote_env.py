@@ -5,7 +5,7 @@ This client is completely reusable and environment-agnostic.
 It inherits from GymImageEnv and transparently forwards all method calls to a remote server.
 
 Features:
-- URL pool support with failover
+- URL pool support with failover on connect (a session stays on its server)
 - Automatic retry with exponential backoff
 - Session management (connect on reset, cleanup on close)
 - Full GymImageEnv interface compatibility
@@ -42,6 +42,17 @@ from vagen.envs import GymImageEnv
 from vagen.envs._common.remote.multipart_codec import encode_multipart, decode_multipart
 
 LOGGER = logging.getLogger(__name__)
+
+
+class SessionLostError(RuntimeError):
+    """The server no longer knows this session (HTTP 404); retrying cannot help."""
+
+
+def _obs(data: Dict[str, Any], images: Optional[List[Image.Image]]) -> Dict[str, Any]:
+    obs = {"obs_str": data.get("obs", "")}
+    if images:
+        obs["multi_modal_input"] = {"<image>": images}
+    return obs
 
 
 class GymImageEnvClient(GymImageEnv):
@@ -152,24 +163,6 @@ class GymImageEnvClient(GymImageEnv):
                 limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
             )
 
-    async def _ensure_connected_for_reset(self, seed: int) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
-        """
-        Ensure session is established (called by reset only).
-
-        On first reset: Establishes connection, passes seed to server so that
-        connect + reset happen in a single round-trip.
-        On subsequent resets: Returns None (caller should call reset normally).
-
-        Args:
-            seed: Reset seed (passed to server on first connect only)
-
-        Returns:
-            (obs, info) if first connect performed reset, None otherwise
-        """
-        if self._session_id is None:
-            return await self._connect(seed=seed)
-        return None
-
     def _check_connected(self, method_name: str):
         """
         Check if connected (called by methods other than reset).
@@ -242,11 +235,7 @@ class GymImageEnvClient(GymImageEnv):
 
                 # If seed was provided, return reset result
                 if seed is not None and "obs" in data:
-                    obs = {"obs_str": data.get("obs", "")}
-                    if images:
-                        obs["multi_modal_input"] = {"<image>": images}
-                    info = data.get("info", {})
-                    return obs, info
+                    return _obs(data, images), data.get("info", {})
 
                 return None
 
@@ -259,9 +248,7 @@ class GymImageEnvClient(GymImageEnv):
                     )
                     raise RuntimeError(f"Failed to connect to any server: {e}") from e
 
-                jitter = self.backoff_jitter_min + self.backoff_jitter_range * random.random()
-                delay = min(self.backoff * (2**attempt) * jitter, self.max_delay)
-
+                delay = self._backoff_delay(attempt)
                 if self.log_retries:
                     next_url_index = self._pick_url_index(attempt + 1)
                     next_url = self.base_urls[next_url_index]
@@ -273,6 +260,10 @@ class GymImageEnvClient(GymImageEnv):
                 await asyncio.sleep(delay)
 
         raise RuntimeError(f"Failed to connect: {last_exc}")
+
+    def _backoff_delay(self, attempt: int) -> float:
+        jitter = self.backoff_jitter_min + self.backoff_jitter_range * random.random()
+        return min(self.backoff * (2**attempt) * jitter, self.max_delay)
 
     def _pick_url_index(self, attempt: int) -> int:
         """
@@ -311,9 +302,6 @@ class GymImageEnvClient(GymImageEnv):
         Note:
             Assumes session_id is already established. Caller should ensure this.
         """
-        # Note: We assume _session_id is set. reset() calls _ensure_connected_for_reset()
-        # before calling this. Other methods check via _check_connected().
-
         request_data = {
             "session_id": self._session_id,
             "method": method,
@@ -325,32 +313,29 @@ class GymImageEnvClient(GymImageEnv):
         if self.token:
             headers["X-API-Key"] = self.token
 
+        # The session lives on one server, so never fail over mid-session.
+        base_url = self.base_urls[self._current_url_index]
+        url = f"{base_url}/call"
         last_exc: Optional[Exception] = None
 
         for attempt in range(self.retries + 1):
-            url_index = self._pick_url_index(attempt)
-            base_url = self.base_urls[url_index]
-            url = f"{base_url}/call"
-
             try:
                 response = await self._client.post(url, content=body, headers=headers)
 
+                if response.status_code == 404:
+                    lost, self._session_id = self._session_id, None  # a later reset reconnects
+                    raise SessionLostError(f"session {lost} not found on {base_url}")
                 if response.status_code == 503:
                     raise RuntimeError("server busy")
 
                 response.raise_for_status()
 
-                # Decode response
                 content_type = response.headers.get("content-type", "")
                 data, result_images = decode_multipart(content_type, response.content)
-
-                # Update current URL on success
-                if url_index != self._current_url_index:
-                    LOGGER.info(f"[Client] Switched to {base_url}")
-                    self._current_url_index = url_index
-
                 return data, result_images if result_images else None
 
+            except SessionLostError:
+                raise
             except Exception as e:
                 last_exc = e
 
@@ -360,15 +345,11 @@ class GymImageEnvClient(GymImageEnv):
                     )
                     raise RuntimeError(f"Remote call failed: {e}") from e
 
-                jitter = self.backoff_jitter_min + self.backoff_jitter_range * random.random()
-                delay = self.backoff * (2**attempt) * jitter
-
+                delay = self._backoff_delay(attempt)
                 if self.log_retries:
-                    next_url_index = self._pick_url_index(attempt + 1)
-                    next_url = self.base_urls[next_url_index]
                     LOGGER.warning(
-                        f"[Client] Call {method} retry (current={base_url}, next={next_url}, "
-                        f"attempt={attempt + 1}/{self.retries}, delay={delay:.2f}s, error={type(e).__name__})"
+                        f"[Client] Call {method} retry ({base_url}, attempt={attempt + 1}/{self.retries}, "
+                        f"delay={delay:.2f}s, error={type(e).__name__})"
                     )
 
                 await asyncio.sleep(delay)
@@ -391,12 +372,7 @@ class GymImageEnvClient(GymImageEnv):
         self._check_connected("system_prompt")
 
         data, images = await self._call("system_prompt")
-
-        obs = {"obs_str": data.get("obs", "")}
-        if images:
-            obs["multi_modal_input"] = {"<image>": images}
-
-        return obs
+        return _obs(data, images)
 
     async def reset(self, seed: int) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """
@@ -406,22 +382,14 @@ class GymImageEnvClient(GymImageEnv):
         The first reset() establishes the connection AND resets in a single
         round-trip via /connect?seed=...
         """
-        # First reset: connect + reset in one round-trip (the normal path)
-        first_result = await self._ensure_connected_for_reset(seed)
-        if first_result is not None:
-            return first_result
+        if self._session_id is None:
+            first_result = await self._connect(seed=seed)
+            if first_result is not None:
+                return first_result
 
-        # Defensive: if someone calls reset() again without close(),
-        # fall back to a separate /call reset.
+        # Reset without a fresh connect (repeat reset, or seed=None).
         data, images = await self._call("reset", params={"seed": seed})
-
-        obs = {"obs_str": data.get("obs", "")}
-        if images:
-            obs["multi_modal_input"] = {"<image>": images}
-
-        info = data.get("info", {})
-
-        return obs, info
+        return _obs(data, images), data.get("info", {})
 
     async def step(self, action_str: str) -> Tuple[Dict[str, Any], float, bool, Dict[str, Any]]:
         """
@@ -432,16 +400,7 @@ class GymImageEnvClient(GymImageEnv):
         self._check_connected("step")
 
         data, images = await self._call("step", params={"action_str": action_str})
-
-        obs = {"obs_str": data.get("obs", "")}
-        if images:
-            obs["multi_modal_input"] = {"<image>": images}
-
-        reward = float(data.get("reward", 0.0))
-        done = bool(data.get("done", False))
-        info = data.get("info", {})
-
-        return obs, reward, done, info
+        return _obs(data, images), float(data.get("reward", 0.0)), bool(data.get("done", False)), data.get("info", {})
 
     async def close(self) -> None:
         """Close remote environment and cleanup session."""

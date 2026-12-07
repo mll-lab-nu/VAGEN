@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import copy
 from ..actions.base import BaseAction
 from ..core.room import Room, BaseRoom
-from ..core.object import Object, Agent, Gate
+from ..core.object import Object, Agent
 # Utils
 from ..utils.cogmap.transforms import (
     transform_baseroom,

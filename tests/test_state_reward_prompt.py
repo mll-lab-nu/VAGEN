@@ -24,11 +24,13 @@ def _state_reward_specs() -> dict:
     central has to be edited to agree with it.
     """
     import vagen.envs.registry as R
-    from vagen.envs._common.rewards import state_reward_spec_of
 
-    R._load_registry()
     out = {}
-    for name, cls in R._ENV_REGISTRY.items():
+    for name in R.list_envs():
+        try:
+            cls = R.get_env_cls(name)
+        except ImportError:  # optional env dependencies (mani_skill, matplotlib, ...)
+            continue
         spec = state_reward_spec_of(cls)
         if spec is not None:
             out[name] = spec

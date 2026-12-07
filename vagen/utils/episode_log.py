@@ -28,7 +28,6 @@ from __future__ import annotations
 import base64
 import html
 import io
-import re
 from collections import defaultdict
 from typing import Any
 
@@ -175,7 +174,6 @@ def episode_rows(rows: list[dict]) -> list[dict]:
                     (t["n_conversations"] for t in turns if t.get("n_conversations")),
                     len({t.get("conversation_id") for t in turns}),
                 ),
-                "score": round(sum(scores), 4) if scores else None,
                 "success": max(successes) if successes else None,
                 "html": episode_html(turns),
             }

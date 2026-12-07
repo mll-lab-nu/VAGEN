@@ -11,12 +11,12 @@ import re
 import numpy as np
 
 from vagen.envs._common.rewards import StateRewardSpec
+from vagen.envs._common.rewards.spatial import (
+    closed_vocab_relations,
+    relation_judge_prompt,
+    relative_relations,
+)
 
-VERTICAL = {-1: "above", 0: "same", 1: "below"}
-HORIZONTAL = {-1: "left", 0: "same", 1: "right"}
-
-_VERTICAL_PHRASES = (("above", "above"), ("below", "below"), ("same row", "same"))
-_HORIZONTAL_PHRASES = (("left", "left"), ("right", "right"), ("same column", "same"))
 _OBJECT_CLAUSE = re.compile(
     r"(?:the\s+|a\s+|another\s+)?(?P<object>box|target)(?:\s*\d+)?\b"
     r"(?P<clause>.*?)"
@@ -25,75 +25,26 @@ _OBJECT_CLAUSE = re.compile(
 )
 
 
-def _one_relation(clause: str, vocabulary: tuple[tuple[str, str], ...]):
-    found = {value for phrase, value in vocabulary if phrase in clause}
-    return next(iter(found)) if len(found) == 1 else None
-
-
 def exact_relations(text: str) -> list[dict]:
-    """Parse the closed-vocabulary Sokoban relation sentence deterministically.
-
-    Missing objects or axes remain missing and therefore lose F1 credit. The parser does
-    not guess semantics outside the relation vocabulary printed in the environment
-    prompt.
-    """
-    lowered = re.sub(r"\s+", " ", text).strip().lower()
-    items = []
-    for match in _OBJECT_CLAUSE.finditer(lowered):
-        object_id = match.group("object")
-        clause = match.group("clause")
-        vertical = _one_relation(clause, _VERTICAL_PHRASES)
-        horizontal = _one_relation(clause, _HORIZONTAL_PHRASES)
-        items.append(
-            {
-                "object_id": object_id,
-                "vertical_relation": vertical,
-                "horizontal_relation": horizontal,
-            }
-        )
-    return items
+    """Parse the closed-vocabulary Sokoban relation sentence deterministically."""
+    return closed_vocab_relations(text, _OBJECT_CLAUSE)
 
 
 def relations(env) -> list[dict]:
     """Where the boxes and targets are, relative to the player, right now."""
     room = env.env.room_state
-    fixed = env.env.room_fixed
-
     players = np.argwhere((room == 5) | (room == 6))
     if not len(players):
         return []
-    row, col = players[0]
-
-    items = []
-    for object_id, positions in (
-        ("box", np.argwhere((room == 3) | (room == 4))),
-        ("target", np.argwhere(fixed == 2)),
-    ):
-        for r, c in positions:
-            items.append(
-                {
-                    "object_id": object_id,
-                    "vertical_relation": VERTICAL[int(np.sign(r - row))],
-                    "horizontal_relation": HORIZONTAL[int(np.sign(c - col))],
-                }
-            )
-    return items
+    return relative_relations(
+        players[0],
+        (("box", np.argwhere((room == 3) | (room == 4))), ("target", np.argwhere(env.env.room_fixed == 2))),
+    )
 
 
-JUDGE_PROMPT = """Extract the spatial relations described below into JSON.
-
-Output a JSON array. One object per thing mentioned, with exactly these keys:
-  "object_id"           "box" or "target". Any box -- "box0", "a box", "the box" -- is "box".
-  "vertical_relation"   "above", "below", "same", or null if not stated.
-  "horizontal_relation" "left", "right", "same", or null if not stated.
-
-Relations are relative to the player. Describe only what the text states; do not infer.
-If nothing mappable is described, output [].
-
-Text:
-{content}
-
-JSON:"""
+JUDGE_PROMPT = relation_judge_prompt(
+    '"box" or "target". Any box -- "box0", "a box", "the box" -- is "box".'
+)
 
 
 # Plain sentences, deliberately. The judge exists to turn a description into structured

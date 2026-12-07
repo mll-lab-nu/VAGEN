@@ -1,76 +1,45 @@
 """Rollout ``InferenceClient`` over a hosted chat endpoint.
 
-The backend half of evaluation, so that evaluation can run on the same episode loop and
-the same harnesses as training. ``core/runner.py`` says it drives "a verl rollout and a
-closed chat API"; this is the closed chat API, and until now nothing took it up on that --
-``evaluate/`` carried its own turn loop, which hardcoded concat and could not express
-compaction at all.
+Evaluation runs the same episode loop and harnesses as training; this is its backend. It
+differs from ``VerlClient`` in two ways:
 
-Two things differ from ``VerlClient`` and both are consequences of talking to a chat API
-rather than to an engine:
+**Messages, not token ids.** ``encode`` records the rendered API messages against the
+active conversation and ``generate`` sends them; the "token ids" it returns are only the
+right length, for budgeting.
 
-**Messages, not token ids.** ``InferenceClient.send`` hands ``generate`` the conversation's
-token ids, which a chat endpoint has no use for. So ``encode`` records the rendered API
-messages against the active conversation and ``generate`` reads them back -- the same
-pattern ``VerlClient`` uses for image frames.
-
-**Sizes are measured when they can be.** Set ``model:`` in the eval config -- normally the
-same id you are serving -- and this loads that model's *processor* and prices text and
-frames exactly as training does. Only a closed API, where there is no processor to load,
-falls back to estimating: 4 characters to the token, and ``tokens_per_image`` for a frame.
-
-That fallback is a last resort, not a knob to tune. Getting it wrong is not cosmetic: the
-same number drives the compaction trigger and the observation ceiling, so an estimate far
-from the truth makes `compact` fire on conversations that are not full, or makes a ceiling
-copied from a training config cut every observation to nothing.
+**Sizes are measured when they can be.** With a processor (loaded from the eval config's
+``tokenizer``, or the backend model id) text and frames are priced exactly as training
+does. Otherwise it estimates: 4 characters a token, ``tokens_per_image`` a frame -- and
+since the same numbers drive the compaction trigger and the observation ceiling, a bad
+estimate makes ``compact`` misfire.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from vagen.rollout import BackendOutput, InferenceClient
+from vagen.rollout.client import IMAGE_PLACEHOLDER
 
 logger = logging.getLogger(__name__)
 
-#: The marker an environment puts where a frame goes.
-IMAGE_PLACEHOLDER = "<image>"
-
-#: Characters per token when no tokenizer is available. Only the *ratio* matters, and only
-#: for deciding when a conversation is full: 4 is the usual English rule of thumb, and an
-#: image placeholder is charged separately below because it is worth hundreds of tokens
-#: and would otherwise count as the ~20 characters of its data URL.
+#: Characters per token when no tokenizer is available.
 CHARS_PER_TOKEN = 4
 
-#: What one image costs when no tokenizer can be asked. There is no good default: a 96x96
-#: sokoban frame is 96 tokens under Qwen2.5-VL's processor and a 512x512 one is over a
-#: thousand, so this is a per-environment number wearing a constant's clothes. 800 errs
-#: high because under-counting overflows the model's real context, which fails at the API
-#: rather than anywhere this layer can recover.
-#:
-#: ★ It is not only an overflow guard -- it feeds the compaction trigger. Set eight times
-#: too high, as it is for sokoban, and `compact` decides a conversation is full before it
-#: has bought a turn: measured, CompactionMakesNoProgress on every episode, reporting an
-#: "832-token observation" that really costs 96. Set `tokens_per_image` in the eval config
-#: to what your environment actually returns, or pass a processor.
+#: What one image costs when no processor can price it. Errs high (a 96x96 sokoban frame is
+#: 96 tokens under Qwen2.5-VL), since under-counting overflows the real context. It also
+#: feeds the compaction trigger, so set `tokens_per_image` to the real frame cost.
 DEFAULT_TOKENS_PER_IMAGE = 800
 
 
 class ChatClient(InferenceClient):
     """Talks to a hosted endpoint through an ``EvaluationBackend``.
 
-    ★ One per episode. ``generate`` writes the reply back to ``_api_messages[_active]``
-    *after* awaiting the endpoint, so a client shared between two concurrent episodes would
-    append one episode's reply to the other's conversation. ``arun_episode`` constructs it,
-    and nothing should hand it around.
+    One per episode: ``generate`` appends the reply to the active conversation after
+    awaiting, so a shared client would mix concurrent episodes.
     """
 
-    #: ★ Zero, unlike the engine-backed client. The base class retries an empty generation
-    #: because an engine returning nothing is an interruption -- but a chat API returning
-    #: "" is a refusal or a content filter, and asking again three times just pays for it
-    #: four times. Measured: 4 calls per refusal, then a 0-turn episode the summary files
-    #: as normal.
+    #: An empty chat reply is a refusal or filter, not an interruption; re-asking just pays again.
     empty_generation_retries = 0
 
     def __init__(self, adapter, chat_config: dict | None = None, tokenizer=None,
@@ -212,5 +181,5 @@ def _text_and_images(message: dict) -> tuple[str, list]:
         if part.get("type") == "text":
             parts.append(part.get("text", ""))
         elif part.get("type") == "image":
-            parts.append("<image>")
+            parts.append(IMAGE_PLACEHOLDER)
     return "".join(parts), images

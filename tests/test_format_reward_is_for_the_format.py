@@ -106,6 +106,7 @@ def test_over_budget_answers_are_salvaged_but_not_format_correct(
 
 
 def test_spatial_gym_uses_the_shared_free_think_protocol():
+    pytest.importorskip("matplotlib")  # spatial_gym's optional requirements.txt
     from vagen.envs.spatial_gym.utils.utils import parse_llm_response
 
     reasoning, answer, correct = parse_llm_response(
@@ -190,6 +191,8 @@ def test_the_format_reward_is_gated_on_format_correct(env_module):
 
     import textwrap
 
+    if "spatial_gym" in env_module:
+        pytest.importorskip("matplotlib")  # spatial_gym's optional requirements.txt
     tree = ast.parse(textwrap.dedent(_gate_source(env_module)))
     guards = [
         node for node in ast.walk(tree)

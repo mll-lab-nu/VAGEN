@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import glob
 import os
-import re
 
 import pytest
 from omegaconf import OmegaConf
@@ -21,17 +20,6 @@ from launch_scripts import TRAIN_SCRIPTS, as_int, data_yamls, effective, launch
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = TRAIN_SCRIPTS
 assert SCRIPTS, "no training scripts found; the glob is wrong, not the repo empty"
-
-#: Kept out of the "every yaml is reachable" check, with the reason.
-UNREFERENCED_BY_DESIGN = {
-    # A frozen copy of the pre-2026-08-10 environment for reproducing the `*_old` wandb
-    # runs: it differs from the live yaml by exactly `strict_format: false` and
-    # `format_reward: 0.1`, and the rationale for both is in
-    # vagen/envs/sokoban/sokoban_env.py's `strict_format` comment. Unrunnable without
-    # hand-editing a script, which is the hazard this test exists to catch -- exempted
-    # deliberately, because reproducing an old run is what it is for.
-    "examples/train/sokoban/train_sokoban_vision_oldenv.yaml",
-}
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
@@ -54,11 +42,14 @@ def test_a_concat_episode_fits_the_response_region(script):
                 f"{spec.get('max_turns')} turns x {g} = {need} > max_response_length {n_r}")
 
 
-@pytest.mark.parametrize("script", SCRIPTS)
+#: Only scripts that cap the window; unset (null), verl uses the model's
+#: max_position_embeddings, which is not a script property to check here.
+_CAPPED = [s for s in SCRIPTS if as_int(s, "actor_rollout_ref.rollout.max_model_len") is not None]
+
+
+@pytest.mark.parametrize("script", _CAPPED)
 def test_the_context_window_covers_both_regions(script):
     ctx = as_int(script, "actor_rollout_ref.rollout.max_model_len")
-    if ctx is None:
-        pytest.skip("inherits the engine default")
     n_p = as_int(script, "data.max_prompt_length")
     n_r = as_int(script, "data.max_response_length")
     assert n_p + n_r <= ctx, f"{script}: prompt {n_p} + response {n_r} > max_model_len {ctx}"
@@ -148,10 +139,9 @@ def test_every_example_yaml_is_reachable_from_a_script():
     referenced = set()
     for script in SCRIPTS:
         referenced.update(os.path.normpath(p) for p in data_yamls(script))
-    exempt = {os.path.normpath(os.path.join(_ROOT, p)) for p in UNREFERENCED_BY_DESIGN}
     orphans = sorted(
         p for p in glob.glob(os.path.join(_ROOT, "examples/train/*/*.yaml"))
-        if os.path.normpath(p) not in referenced and os.path.normpath(p) not in exempt
+        if os.path.normpath(p) not in referenced
         and os.path.basename(p) != "seeds.yaml"  # seed lists that data yamls reference
     )
     assert not orphans, f"no .sh loads these: {orphans}"

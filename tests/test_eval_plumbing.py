@@ -192,7 +192,7 @@ def test_the_purge_clears_only_the_tags_this_run_writes(tmp_path):
     keep = _error_rollout(tmp_path / "tag_keep")
     rerun = _error_rollout(tmp_path / "tag_rerun")
 
-    _purge_error_rollouts(str(tmp_path), "skip_completed", tags={"tag_rerun"})
+    _purge_error_rollouts(str(tmp_path), tags={"tag_rerun"})
     assert not rerun.is_dir(), "the tag this run does write was not cleared"
     assert keep.is_dir(), "a tag this run does not touch was purged"
 

@@ -1,21 +1,14 @@
 """Context policies, by name.
 
-A registry rather than an import in the trainer: which policy a run uses is a config
-value, and adding one should not mean editing the agent loop. Mirrors how advantage
-estimators are registered.
-
-Two ways to reach a policy that is not one of the three built in, so that a custom
-``BaseHarness`` runs in training and in evaluation without either being edited:
+A custom ``BaseHarness`` is reachable two ways, in training and evaluation alike:
 
     @register_harness("mine")            # then `harness: mine`
     class MyHarness(BaseHarness): ...
 
     harness: mypkg.harnesses:MyHarness   # an import path, with nothing to register
 
-The import path is there because evaluation is often where a new policy is tried first,
-and an eval config is a yaml rather than a package -- there is nowhere to put a decorator
-that would have run by then. For training, ``actor_rollout_ref.model.external_lib`` is the
-other way in: verl imports it inside every worker, each of which builds its own registry.
+The import path suits eval yamls, where no decorator would have run. In training,
+``actor_rollout_ref.model.external_lib`` imports the registering module in every worker.
 """
 
 from __future__ import annotations
@@ -38,10 +31,8 @@ HARNESSES: dict[str, type[BaseHarness]] = {
 def register_harness(name: str) -> Callable[[type], type]:
     """Register a ``BaseHarness`` subclass under ``name``.
 
-    Refuses to overwrite a *different* class already holding the name: a silent rebinding
-    means a run reports the policy it was configured with and executes another one.
-    Re-registering the same class is fine -- a module is legitimately imported more than
-    once, since verl builds a registry per worker process.
+    Refuses to rebind a name to a *different* class; re-registering the same class is fine
+    (verl imports the module once per worker).
     """
     def decorator(cls: type) -> type:
         _require_harness(cls, name)
@@ -88,14 +79,8 @@ def _require_harness(cls, name: str) -> None:
 
 
 def budget_mode(name: str) -> str:
-    """Which built-in's token accounting applies to ``name``.
-
-    ``vagen/harness/budget.py`` reasons about three shapes, and it takes a string. A
-    custom policy has a name it has never heard of, so without this a subclass of
-    ``CompactHarness`` gets no compaction budget wired and a concat-like one loses its
-    observation ceiling -- both silently, both only visible as a run that behaves like a
-    different mode than its name.
-    """
+    """Which built-in's token accounting (``vagen/harness/_common/budget.py``) applies to
+    ``name``: a custom policy is accounted as the built-in it subclasses."""
     cls = resolve_harness(name)
     if issubclass(cls, CompactHarness):
         return "compact"

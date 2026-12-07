@@ -3,7 +3,7 @@
 ``SokobanEnvConfig.prompt_examples`` (or, when the config leaves it unset, the
 ``SOKOBAN_PROMPT_EXAMPLES`` environment variable) selects:
 
-  current   (default) the examples hard-coded in ``prompt.py``.
+  current   (default) ``CURRENT_EXAMPLES``.
   balanced  three examples with the box on-axis with the player (as in every generated
             start state) and both on-axis and off-axis targets.
 """
@@ -16,7 +16,29 @@ PROMPT_EXAMPLES_ENV = "SOKOBAN_PROMPT_EXAMPLES"
 PROMPT_EXAMPLES_CHOICES = ("current", "balanced")
 STRUCTURED_FORMATS = ("wm", "wm_think", "free_wm")
 
-# (perception, reasoning, prediction, answer):
+# (perception, reasoning, prediction, answer)
+CURRENT_EXAMPLES: Tuple[Tuple[str, str, str, str], ...] = (
+    (
+        "The box is below and right of the player, and the target is below and right of the player",
+        "I should move right to align my column with the box and the target",
+        "The box will be below and same column of the player, and the target will be below and same column of the player",
+        "Right",
+    ),
+    (
+        "The box is above and left of the player, and the target is above and same column of the player",
+        "I should move up to align my row with the box and reach the target's row position",
+        "The box will be same row and left of the player, and the target will be same row and same column of the player",
+        "Up",
+    ),
+    (
+        "The box is same row and right of the player, and the target is same row and left of the player",
+        "I should move right to push the box right while keeping the target on my left",
+        "The box will be same row and right of the player, and the target will be same row and left of the player",
+        "Right",
+    ),
+)
+
+# Layouts:
 #   1. player (2,1), box (2,2), target (2,4); Right -> player (2,2), box (2,3)
 #   2. player (3,2), box (2,2), target (1,3); Up    -> player (2,2), box (1,2)
 #   3. player (2,4), box (2,3), target (3,2); Left  -> player (2,3), box (2,2)
@@ -53,7 +75,7 @@ def resolve_prompt_examples(value: Optional[str]) -> str:
 
 
 def render_examples(examples, think_style: bool = False) -> str:
-    """Same layout as the hard-coded blocks in prompt.py (wm_think ends reasoning with '.')."""
+    """Render example blocks; ``think_style`` (wm_think) ends each reasoning with '.'."""
     dot = "." if think_style else ""
     parts = []
     for i, (perc, reason, pred, ans) in enumerate(examples, 1):

@@ -9,10 +9,8 @@ from ..core.relationship import (
     CardinalBinsAllo,
     EgoFrontBins,
     StandardDistanceBins,
-    OrientationRel,
 )
 from ..core.object import Gate
-from ..actions.base import BaseAction
 from ..utils.eval_utilities import _is_visible_from
 from ..utils.utils import hash
 

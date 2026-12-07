@@ -17,6 +17,7 @@ of having to move the mask with it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from numbers import Real
 
 
 class MaskMisaligned(RuntimeError):
@@ -256,7 +257,7 @@ class Conversation:
             # environment's own text, or on nothing at all when the turn is the first.
             return
 
-        if isinstance(reward, (int, float)):
+        if isinstance(reward, Real):
             self.scores[end - 1] += float(reward)
             return
 

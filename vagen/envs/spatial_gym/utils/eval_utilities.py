@@ -1,6 +1,6 @@
 """Evaluation helpers for spatial tasks."""
 
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 from types import SimpleNamespace
 import math
 import re
@@ -10,8 +10,6 @@ import numpy as np
 from ..actions.base import BaseAction
 from ..core.relationship import PairwiseRelationshipDiscrete, OrientationRel
 
-if TYPE_CHECKING:
-    from .cogmap.metrics import compute_pos_sim
 
 
 # ========== Constants ==========

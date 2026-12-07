@@ -1,7 +1,14 @@
+"""Episode-scoped training metrics, comparable across harnesses."""
 
+from collections import defaultdict
 
+import numpy as np
+import torch
 from verl import DataProto
+
+from vagen.training.filters.reward_variance.reward_variance import group_reward_variances
 from vagen.training.metrics._common.registry import register_metric
+
 
 @register_metric("episode_score")
 def episode_score(data: DataProto) -> dict[str, float]:
@@ -12,20 +19,9 @@ def episode_score(data: DataProto) -> dict[str, float]:
     an episode becomes several rows, and whether the reward is spread over them or written
     on the last one, the per-row mean comes out as ``episode_reward / rows_per_episode``.
 
-    Measured on the 2026-08-12 sweep, where this silently inverted the ranking: the two
-    concat arms agreed with validation to three decimals (0.571 vs 0.573, 0.843 vs 0.823)
-    while compact read 0.539 against a validation 0.776 and no_concat read 0.375 against a
-    validation 0.918 -- each low by exactly its rows-per-episode factor (1.44 and 2.45).
-    By the row metric no_concat was the worst arm; by episode it is the best.
-
     Summed within an episode, then reduced over episodes, so it equals what validation
     reports regardless of how the harness split the episode up.
     """
-    from collections import defaultdict
-
-    import numpy as np
-    import torch
-
     scores = data.batch.get("token_level_scores")
     if scores is None:
         raise KeyError("token_level_scores is not on the batch")
@@ -66,8 +62,6 @@ def episode_turns(data: DataProto) -> dict[str, float]:
     long episodes by how many rows they happened to be split into. In concat mode an
     episode is one row and the dedup is a no-op.
     """
-    import numpy as np
-
     turns = data.non_tensor_batch.get("episode_turns")
     if turns is None:
         raise KeyError("episode_turns is not on the batch; the agent loop did not record it")
@@ -91,49 +85,7 @@ def episode_turns(data: DataProto) -> dict[str, float]:
 
 
 @register_metric("reward_variance")
-def reward_variance(data: DataProto,ddof = 0) -> float:
-    """Compute mean of within-group reward variances.
-
-    Steps:
-      1) total_reward per sample = sum(token_level_scores over token dim)
-      2) for each group: compute variance(total_reward within group)
-      3) return mean(variance_per_group)
-
-    Returns:
-        float: Mean of within-group variances of total rewards.
-    """
-    import torch
-    import numpy as np
-    from collections import defaultdict
-
-    token_level_scores = data.batch["token_level_scores"]
-    group_idx = (
-        data.non_tensor_batch["group_idx"]
-        if "group_idx" in data.non_tensor_batch
-        else data.non_tensor_batch["uid"]
-    )
-
-    # 1) total reward per sample
-    if isinstance(token_level_scores, torch.Tensor):
-        total_rewards = token_level_scores.sum(dim=-1).detach().cpu().numpy()
-    else:
-        total_rewards = np.asarray(token_level_scores).sum(axis=-1)
-
-    # 2) group rewards
-    group_rewards = defaultdict(list)
-    for idx, reward in zip(group_idx, total_rewards):
-        group_rewards[str(idx)].append(float(reward))
-
-    # 3) per-group variance, then mean
-    # ddof=0 => population variance; change to 1 if you want sample variance
-    per_group_vars = []
-    for rewards in group_rewards.values():
-        if len(rewards) <= 1:
-            per_group_vars.append(0.0)
-        else:
-            per_group_vars.append(float(np.var(rewards, ddof=ddof)))
-
-    if len(per_group_vars) == 0:
-        return 0.0
-
-    return float(np.mean(per_group_vars))
+def reward_variance(data: DataProto, ddof=0) -> float:
+    """Mean over prompt groups of the within-group variance of row reward totals."""
+    variances, _ = group_reward_variances(data, ddof)
+    return float(np.mean(list(variances.values()))) if variances else 0.0

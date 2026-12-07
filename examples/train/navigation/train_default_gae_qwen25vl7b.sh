@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # navigation (navigation) | default_gae | concat | Qwen2.5-VL-7B
 #
-# Validates on test only: training uses every navigation task, so there is no disjoint dev.
+# Validates on test only: training uses every navigation task, so there is no disjoint dev --
+# and no best actor is kept (save_best_actor=False), since selecting on test is refused.
 #
 #   bash examples/train/navigation/train_default_gae_qwen25vl7b.sh [hydra overrides...]
 #
@@ -27,7 +28,7 @@ python3 -m vagen.training.main \
     critic.fsdp.full_determinism=True \
     data.train_files=examples/train/navigation/train_navigation.yaml \
     data.val_files=examples/train/navigation/test_navigation.yaml \
-    ++trainer.best_actor_data_source=dev \
+    trainer.save_best_actor=False \
     actor_rollout_ref.model.path="${MODEL}" \
     critic.model.path="${MODEL}" \
     critic.enable=True \

@@ -17,6 +17,9 @@ import verl.utils.torch_functional as verl_F
 from vagen.algorithms._common.inputs import AdvantageInputs, AdvantageOutputs
 from vagen.algorithms._common.trajectory import TrajectoryView
 
+#: ``turn_id`` at positions the model did not emit. Not 0, which is a real turn.
+NO_TURN = -1
+
 
 def _sequence_index(view: TrajectoryView, width: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Flatten each trajectory's model-output tokens into one padded sequence.
@@ -47,10 +50,7 @@ def _last_valid(valid: torch.Tensor) -> torch.Tensor:
     """True at each sequence's final valid position; all False for a sequence with none.
 
     Padding is contiguous and on the right, so the last valid position is the one whose
-    successor is padding, plus the final column. Three callers want this and each used to
-    spell it out; the version they spelled used ``torch.roll``, which wraps the first
-    column onto the last and then had to undo it -- correct, but only because of a repair
-    line that is easy to drop when the expression is copied.
+    successor is padding, plus the final column.
     """
     last = torch.zeros_like(valid)
     if valid.shape[1] == 0:
@@ -81,7 +81,7 @@ class _Packed:
 
     def boundary(self) -> torch.Tensor:
         """True at the last model-output token of each turn."""
-        return _is_turn_boundary(self.index, self.valid, self.width)
+        return _is_turn_boundary(self.index, self.valid, self.width) & self.valid
 
     def seam(self, ends_with_summary) -> torch.Tensor:
         """True at the last model-output token of a compaction summary.
@@ -134,23 +134,14 @@ class _Packed:
         to exactly one trajectory, so ids never collide within a row -- and makes the
         column readable on its own.
 
-        ★ This is the only channel a turn-level *loss* has. ``PolicyLossFn``'s signature
-        is fixed and carries no notion of a turn, and the loss sees padded tensors rather
-        than the ``response_spans`` the loop published. Deriving turn boundaries a second
-        time inside the loss would mean two implementations that can disagree while both
-        look right, so the estimator that already computed them publishes them.
+        This is the only channel a turn-level loss has: ``PolicyLossFn``'s signature
+        carries no notion of a turn, so the estimator that already found the boundaries
+        publishes them rather than the loss re-deriving them.
 
-        ``-1`` at the silent positions rather than ``0``, which is a real turn. This is
-        defensive, not load-bearing: ``turn_gspo`` weights every sum by ``response_mask``,
-        so folding the observation tokens into turn 0 would not change its answer -- the
-        mutation is a genuine no-op there, and no test catches it because there is nothing
-        to catch. The convention is for any *other* consumer, which would otherwise take
-        ``0`` at face value and inflate turn 0's length -- hence shrink its ``1 / L_t`` --
-        by however verbose the environment happened to be.
+        ``NO_TURN`` rather than ``0`` at silent positions, so no consumer can fold
+        observation tokens into turn 0's length.
         """
-        boundary = self.boundary() & self.valid
-        turn_of = (boundary.cumsum(dim=1) - boundary.long()).clamp(min=0)
-        return self.scatter_int(turn_of, fill=-1)
+        return self.scatter_int(_turn_index(self.boundary()), fill=NO_TURN)
 
     def emit(self, advantages, returns, value_mask=None) -> AdvantageOutputs:
         """Whiten the advantages over the model-output mask and broadcast back to rows.
@@ -189,27 +180,29 @@ def _pack(inputs: AdvantageInputs) -> _Packed:
     )
 
 
-def _backward_gae(seq_r, seq_v, valid, gamma: float, lam) -> torch.Tensor:
+def _turn_index(boundary: torch.Tensor) -> torch.Tensor:
+    """Per position, how many turns ended strictly before it."""
+    return (boundary.cumsum(dim=1) - boundary.long()).clamp(min=0)
+
+
+def _backward_gae(seq_r, seq_v, valid, gamma, lam) -> torch.Tensor:
     """GAE run backward over the packed sequences, vectorised across trajectories.
 
-    ``lam`` is either a scalar -- plain token-level GAE -- or a tensor the shape of the
-    sequences, which is Sutton & Barto's variable-lambda return. Nothing in the tree passes
-    a tensor today; it is what a per-turn lambda would use.
-
-    Padding sits on the right, so the first steps of the loop must leave the recursion
-    untouched rather than folding zeros into it.
+    ``gamma`` and ``lam`` are scalars, or tensors shaped like the sequences for a
+    per-position discount (bi-level GAE's turn clock). Padding sits on the right, so the
+    first steps of the loop must leave the recursion untouched rather than fold zeros in.
     """
     n_traj, max_len = valid.shape
     seq_adv = torch.zeros_like(seq_v)
     nextvalues = torch.zeros(n_traj, dtype=seq_v.dtype, device=seq_v.device)
     lastgaelam = torch.zeros_like(nextvalues)
-    lam_t = lam if torch.is_tensor(lam) else None
 
     for t in reversed(range(max_len)):
         live = valid[:, t]
-        lam_t_now = lam_t[:, t] if lam_t is not None else lam
-        delta = seq_r[:, t] + gamma * nextvalues - seq_v[:, t]
-        lastgaelam = torch.where(live, delta + gamma * lam_t_now * lastgaelam, lastgaelam)
+        gamma_t = gamma[:, t] if torch.is_tensor(gamma) else gamma
+        lam_t = lam[:, t] if torch.is_tensor(lam) else lam
+        delta = seq_r[:, t] + gamma_t * nextvalues - seq_v[:, t]
+        lastgaelam = torch.where(live, delta + gamma_t * lam_t * lastgaelam, lastgaelam)
         seq_adv[:, t] = torch.where(live, lastgaelam, torch.zeros_like(lastgaelam))
         nextvalues = torch.where(live, seq_v[:, t], nextvalues)
     return seq_adv
@@ -225,10 +218,7 @@ def _is_turn_boundary(index: torch.Tensor, valid: torch.Tensor, width: int) -> t
     alone silently merges two turns into one.
     """
     boundary = torch.zeros_like(valid)
-    if valid.shape[1] == 0:
-        # No row in the batch has a single model-output token, so there are no turns to
-        # bracket. Without this the `valid[:, -1]` below indexes a zero-width dimension
-        # and raises IndexError instead of returning "no boundaries".
+    if valid.shape[1] == 0:  # no model output anywhere in the batch
         return boundary
     gap = index[:, 1:] != index[:, :-1] + 1
     new_row = index[:, 1:] // width != index[:, :-1] // width

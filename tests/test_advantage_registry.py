@@ -62,7 +62,7 @@ def test_every_sentinel_writing_estimator_is_declared():
     """★ The structural guard.
 
     Any estimator that writes IGNORE_RETURN / ignore_value into `returns` must be
-    registered via @register_sentinel_adv_est. If someone adds a variant and registers
+    registered with sentinel_returns=True. If someone adds a variant and registers
     it with plain @register_adv_est, this fails.
     """
     offenders = []
@@ -74,7 +74,7 @@ def test_every_sentinel_writing_estimator_is_declared():
 
     assert not offenders, (
         f"{offenders} write sentinel returns but register with plain @register_adv_est; "
-        "use @register_sentinel_adv_est or the critic will train on the sentinel"
+        "declare sentinel_returns=True or the critic will train on the sentinel"
     )
 
 

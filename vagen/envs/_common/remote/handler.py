@@ -19,7 +19,7 @@ import time
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
@@ -120,6 +120,19 @@ class BaseGymHandler(ABC):
         session_id = uuid.uuid4().hex
         env = await self.create_env(env_config)
 
+        result_data = {"session_id": session_id}
+        images = None
+        if seed is not None:
+            # Reset before registering, so a failing reset does not leak a session.
+            try:
+                obs, info = await env.reset(seed)
+            except BaseException:
+                await env.close()
+                raise
+            result_data["obs"] = obs.get("obs_str", "")
+            result_data["info"] = info
+            images = self._extract_images(obs)
+
         self._sessions[session_id] = SessionContext(
             session_id=session_id,
             env=env,
@@ -137,20 +150,7 @@ class BaseGymHandler(ABC):
         if self._cleanup_task is None or self._cleanup_task.done():
             self._cleanup_task = asyncio.create_task(self._cleanup_loop())
 
-        result_data = {"session_id": session_id}
-
-        # If seed provided, perform initial reset
-        if seed is not None:
-            ctx = self._sessions[session_id]
-            obs, info = await ctx.env.reset(seed)
-
-            result_data["obs"] = obs.get("obs_str", "")
-            result_data["info"] = info
-
-            images = self._extract_images(obs)
-            return HandlerResult(data=result_data, images=images)
-
-        return HandlerResult(data=result_data)
+        return HandlerResult(data=result_data, images=images)
 
     async def call(
         self,
@@ -283,10 +283,10 @@ class BaseGymHandler(ABC):
                     if ctx is None:
                         # Session may have been removed concurrently
                         continue
+                    # Drop the session even if close() fails, or it is retried forever.
+                    self._sessions.pop(session_id, None)
                     try:
                         await ctx.env.close()
-                        # Use pop with default to avoid KeyError if concurrently removed
-                        self._sessions.pop(session_id, None)
                     except Exception as e:
                         LOGGER.error(f"[Handler] Error cleaning up session {session_id}: {e}")
 

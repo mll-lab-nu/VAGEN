@@ -10,7 +10,10 @@ order are the same description, and a greedy left-to-right pairing would penalis
 
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable
+import re
+from typing import Callable, Iterable
+
+import numpy as np
 
 Item = dict
 
@@ -151,3 +154,65 @@ def change_f1(
         scored += weight * f1(p, g, changed_axes_match)
         total += weight
     return scored / total if total else 0.0
+
+
+# --- Shared pieces of the player-relative relation vocabulary (Sokoban, FrozenLake). ---
+
+VERTICAL = {-1: "above", 0: "same", 1: "below"}
+HORIZONTAL = {-1: "left", 0: "same", 1: "right"}
+_VERTICAL_PHRASES = (("above", "above"), ("below", "below"), ("same row", "same"))
+_HORIZONTAL_PHRASES = (("left", "left"), ("right", "right"), ("same column", "same"))
+
+
+def relative_relations(player: tuple[int, int], objects) -> list[Item]:
+    """Relation items for ``(object_id, [(row, col), ...])`` pairs, relative to ``player``."""
+    row, col = player
+    return [
+        {
+            "object_id": object_id,
+            "vertical_relation": VERTICAL[int(np.sign(r - row))],
+            "horizontal_relation": HORIZONTAL[int(np.sign(c - col))],
+        }
+        for object_id, positions in objects
+        for r, c in positions
+    ]
+
+
+def _one_relation(clause: str, vocabulary) -> str | None:
+    found = {value for phrase, value in vocabulary if phrase in clause}
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def closed_vocab_relations(text: str, object_clause: re.Pattern) -> list[Item]:
+    """Parse a closed-vocabulary relation sentence; ``object_clause`` yields ``object``/``clause``.
+
+    Missing objects or axes stay missing (and lose F1 credit); nothing outside the printed
+    relation vocabulary is guessed.
+    """
+    lowered = re.sub(r"\s+", " ", text).strip().lower()
+    return [
+        {
+            "object_id": m.group("object"),
+            "vertical_relation": _one_relation(m.group("clause"), _VERTICAL_PHRASES),
+            "horizontal_relation": _one_relation(m.group("clause"), _HORIZONTAL_PHRASES),
+        }
+        for m in object_clause.finditer(lowered)
+    ]
+
+
+def relation_judge_prompt(object_ids: str) -> str:
+    """Judge prompt asking for player-relative relation items; ``object_ids`` describes the ids."""
+    return f"""Extract the spatial relations described below into JSON.
+
+Output a JSON array. One object per thing mentioned, with exactly these keys:
+  "object_id"           {object_ids}
+  "vertical_relation"   "above", "below", "same", or null if not stated.
+  "horizontal_relation" "left", "right", "same", or null if not stated.
+
+Relations are relative to the player. Describe only what the text states; do not infer.
+If nothing mappable is described, output [].
+
+Text:
+{{content}}
+
+JSON:"""

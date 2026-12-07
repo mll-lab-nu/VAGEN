@@ -1,8 +1,5 @@
 import gymnasium as gym
-import torch
-import mani_skill.envs
-from tqdm.notebook import tqdm
-from mani_skill.utils.wrappers import RecordEpisode
+import mani_skill.envs  # noqa: F401  registers ManiSkill's gym envs
 from mani_skill.utils.wrappers.gymnasium import CPUGymWrapper
 from vagen.envs.primitive_skill.maniskill.skill_wrapper import SkillGymWrapper
 import numpy as np

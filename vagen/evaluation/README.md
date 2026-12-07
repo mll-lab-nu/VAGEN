@@ -80,7 +80,7 @@ backends:
 | `name` | str | Registered environment class (e.g. `FrozenLake`, `Sokoban`, `RemoteEnv`, `SpatialGym`) |
 | `n_envs` | int | Number of episodes to run |
 | `tag_id` | int/str | Output subdirectory name: `tag_{tag_id}/` |
-| `seed` | list | `[base]`, `[min, max]`, or `[min, max, occurrence-limit]`. **Inclusive**, and the third element is a per-value cap, *not* a step. Explicit seeds go in `seed_list` |
+| `seed` | list | `[x]` (`n_envs` seeds drawn from the full int32 range; `x` only seeds the draw), `[min, max]`, or `[min, max, occurrence-limit]`. **Inclusive**, and the third element is a per-value cap, *not* a step. Same expansion as training. Explicit seeds go in `seed_list` |
 | `seed_list` | list | Explicit seeds, at least `n_envs` of them; overrides `seed` |
 | `max_turns` | int | Max agent–env turns per episode |
 | `split` | str | Dataset split identifier (default: `"default"`) |
@@ -91,8 +91,8 @@ backends:
 | `max_response_length` | int | The response region a conversation must fit. Optional — unset, there is no accounting |
 | `max_env_response_per_turn` | int | Ceiling on one observation; over it the text is cut. Default 2048 |
 | `compact_budget`, `compact_summary_budget` | int | `compact` only. `compact` needs `compact_budget` or `max_response_length`, or no trigger can fire and it runs as concat -- so that is refused. `compact_summary_budget` alone does not satisfy it |
-| `tokens_per_image` | int | What one image costs when sizes are estimated. It feeds the **compaction trigger**, so a value far from your environment's real frame cost makes `compact` misbehave |
-| `tokenizer` | str | A HuggingFace id or path. Given one, text sizes are exact instead of 4 characters a token |
+| `tokens_per_image` | int | What one image costs when no processor can price it. It feeds the **compaction trigger**, so a value far from your environment's real frame cost makes `compact` misbehave |
+| `tokenizer` | str | A HuggingFace id or path to size messages with. Defaults to the backend `model`: its processor prices text and frames exactly, a tokenizer alone fixes text only, and if neither loads (e.g. a closed API) sizes are estimated at 4 characters a token plus `tokens_per_image` |
 
 **`default_chat_config`** — Top-level fallback: applied to any env that doesn't define its own `chat_config`.
 
@@ -212,7 +212,8 @@ class MyAdapter(EvaluationBackend):
         return None
 ```
 
-Then make sure it's imported in `register_builtins.py`:
+Then make sure the module is imported before the run starts, e.g. next to the built-in
+backend in `vagen/evaluation/backends/__init__.py`:
 
 ```python
 import my_adapter  # triggers @register_client and @register_adapter

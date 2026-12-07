@@ -171,9 +171,6 @@ trainer:
   # are for looking at something specific while chasing it.
   val_log_select: balanced
   val_log_success_ratio: 0.5
-  # Reward the reasoning as well as the outcome: the agent's <perception> and
-  # <prediction> are scored against the real layout and the scores are paid to the
-  # tokens that carry them. Needs a judge endpoint; see scripts/launch_judge.sh.
   # Keep a copy of the actor from the best-validating step, selected on the mean
   # <metric>/mean@1 over the selected data sources; test splits are never selected on.
   #   ++trainer.best_actor_metric=<var>       default reward (val-core); e.g. traj_success
@@ -200,30 +197,19 @@ trainer:
   # properties of that environment, not of the trainer; evaluation needs the same three
   # answers and has no trainer to read them from. See docs/configuration.md.
 
-  # Context policy, and the only thing that selects one. Named rather than left null so
-  # "the default is concat" is a fact you can read here instead of one you learn by
-  # finding the line that resolves it. Not a closed set: `harness` is looked up in
-  # vagen/harness/HARNESSES, and anything registered there that subclasses BaseHarness
-  # works, including one added outside this repo.
+  # Context policy: a name registered in vagen.harness.HARNESSES or an import path to any
+  # BaseHarness subclass.
   harness: concat                  # concat | no_concat | compact
   # Model-family rendering is a separate extension axis from the VERL transport.
   model_adapter: auto
-  # The largest a conversation may become before CompactHarness summarises and restarts.
-  # It has to hold the system prompt, which is re-sent every time a conversation opens,
-  # plus a summary and more than one turn -- on Sokoban the system prompt alone is 589
-  # tokens, so 400 (which this ran with) could not fit an opening call, let alone a turn.
-  #
-  # ★ Nothing checks this statically -- vagen/harness/budget.py says so in its own words,
-  # and explains why (the true threshold depends on the system prompt, which that module
-  # cannot see). A budget too small to hold one turn is caught at RUNTIME, as
-  # CompactionMakesNoProgress on every episode. If a compact run empties its batch
-  # immediately, suspect this number first.
+  # Optional second compaction trigger: close a conversation once it reaches this many
+  # tokens (the response region is always a trigger). It must hold the re-sent system
+  # prompt (589 tokens on Sokoban), a summary and more than one turn. Not checked
+  # statically (see vagen/harness/_common/budget.py); too small shows up at runtime as
+  # CompactionMakesNoProgress on every episode.
   compact_budget: 4000
-  # How long the summary itself may be. null derives it as compact_budget/4, which is
-  # what keeps compaction worth doing: the summary has to fit inside the budget it is
-  # compressing into and still leave room for the turns it exists to buy. Left to the
-  # turn budget -- which is what it used to do -- a summary at compact_budget=4000 could
-  # be 8000 tokens, and every environment step would cost two generations.
+  # Largest summary. null derives min(response_length_per_turn, compact_budget // 4) (or
+  # max_response_length // 4 without a compact_budget), so it fits what it compresses into.
   compact_summary_budget: null
   log_image:
     enable: false           # Whether to log environment-rendered images to logger (e.g. wandb)

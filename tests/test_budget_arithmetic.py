@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from vagen.harness._common.budget import Budgets, BudgetError, check, default_summary_budget
-from vagen.harness.compact import CompactHarness, CompactionMakesNoProgress
 
 
 def _b(**kw):
@@ -109,7 +108,7 @@ def test_the_derived_defaults_satisfy_the_rules_they_are_checked_against():
     """Defaults its own checker rejects would fail every unconfigured run."""
     from dataclasses import replace
 
-    from vagen.harness._common.budget import default_env_response
+    from vagen.harness._common.budget import DEFAULT_MAX_ENV_RESPONSE
 
     for m in (8, 100, 400, 4000, 40000):
         for per_turn in (64, 1024, 8000):
@@ -119,7 +118,7 @@ def test_the_derived_defaults_satisfy_the_rules_they_are_checked_against():
             b = replace(b, summary_budget=k)
             # Derived, so it must say so: the exact "can a conversation buy a turn"
             # check is meaningless against a number chosen to be generous.
-            b = replace(b, env_response=default_env_response("compact", b))
+            b = replace(b, env_response=DEFAULT_MAX_ENV_RESPONSE)
             assert k >= 1
             check("compact", b)
 
@@ -288,31 +287,6 @@ def test_the_two_ceilings_come_from_the_mode():
 # environment actually did.
 
 
-def test_the_default_env_response_is_a_flat_ceiling_not_a_share_of_the_region():
-    """★ The derived value grew with the response region, so a bigger answer budget
-    implied a bigger observation. At max_response_length=12288 it came to 10240 against a
-    measured sokoban observation of 96 tokens, and the T*g + (T-1)*E warning then reported
-    a 5-turn episode as needing 51k where a real one needs 11k -- firing on every rollout
-    of every correctly sized config, which is how a warning stops being read."""
-    from vagen.harness._common.budget import DEFAULT_MAX_ENV_RESPONSE, default_env_response
-
-    big = default_env_response("concat", _b(response_len=12288, per_turn=2048))
-    assert big == DEFAULT_MAX_ENV_RESPONSE == 2048
-
-
-@pytest.mark.parametrize("mode", ["concat", "no_concat", "compact"])
-def test_the_ceiling_does_not_depend_on_the_configuration_at_all(mode):
-    """★ E is a truncation ceiling and nothing else, so there is nothing to derive it
-    from. Both earlier derivations were wrong in the same way -- they made the size of an
-    observation a function of how much room the model was given to answer it. From the
-    worst-case sum it went negative and refused every observation; from the room left it
-    grew with the response region, reaching 10240 against a measured 96."""
-    from vagen.harness._common.budget import DEFAULT_MAX_ENV_RESPONSE, default_env_response
-
-    for b in (_b(response_len=2000, per_turn=1000), _b(response_len=64000, per_turn=1000)):
-        assert default_env_response(mode, b) == DEFAULT_MAX_ENV_RESPONSE
-
-
 @pytest.mark.parametrize("mode", ["concat", "compact"])
 def test_a_five_turn_episode_passes_without_warning(mode):
     """5 x 2048 generations inside an 11264 region. The observations are deliberately NOT
@@ -393,7 +367,7 @@ def test_protocol_stop_strings_are_isolated_and_keep_the_delimiter():
         }
     assert sampling["stop"] == ["</answer>", "<custom-stop>"]
     assert sampling["include_stop_str_in_output"] is True
-    from vllm import SamplingParams
+    SamplingParams = pytest.importorskip("vllm").SamplingParams
     params = SamplingParams(max_tokens=1024, **sampling)
     assert params.stop == ["</answer>", "<custom-stop>"]
     assert params.include_stop_str_in_output is True
@@ -407,7 +381,7 @@ def test_the_budget_reaches_the_client_sampling_params():
     kwargs = {"thinking_token_budget": 512}
     if kwargs.get("thinking_token_budget"):                     # the gym_loop line
         sampling = {**sampling, "thinking_token_budget": int(kwargs["thinking_token_budget"])}
-    from vllm import SamplingParams
+    SamplingParams = pytest.importorskip("vllm").SamplingParams
     p = SamplingParams(max_tokens=2048, **sampling)
     assert p.thinking_token_budget == 512
 

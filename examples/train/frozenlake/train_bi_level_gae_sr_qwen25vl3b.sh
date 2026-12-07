@@ -6,10 +6,10 @@
 #
 # To score with an LLM judge instead (scripts/launch_judge.sh, Qwen3-4B on :8123):
 #   1. add this line above the python call; it starts the judge, waits for it and
-#      stops it on exit (START_JUDGE=0 to reuse one you already run):
+#      stops it on exit (START_JUDGE=0 JUDGE_URL=http://host:port to reuse one you run):
 #        source "$(dirname "$0")/../../../scripts/start_judge.sh"
 #   2. change +data.env_overrides.state_reward.scorer=exact to =judge
-#      (another judge: +data.env_overrides.state_reward.judge_base_url=http://host:port/v1)
+#      and add ++data.env_overrides.state_reward.judge_base_url="${JUDGE_URL}/v1"
 #   3. lower rollout.gpu_memory_utilization=0.6 below to 0.5 so the judge (TP4, ~14 GB)
 #      and the actor update fit on the same GPUs
 #
@@ -71,7 +71,7 @@ python3 -m vagen.training.main \
     trainer.experiment_name="${EXPERIMENT_NAME}" \
     actor_rollout_ref.actor.checkpoint.save_contents="['model','hf_model','optimizer','extra']" \
     actor_rollout_ref.actor.clip_ratio_high=0.28 \
-    +trainer.best_actor_data_source=frozenlake_dev \
+    ++trainer.best_actor_data_source=frozenlake_dev \
     +trainer.best_actor_metric=traj_success \
     +data.env_overrides.state_reward.scorer=exact \
     +data.env_overrides.state_reward.score_base=0.432 \

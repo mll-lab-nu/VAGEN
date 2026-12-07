@@ -27,7 +27,6 @@ python3 -m vagen.training.main \
     data.val_files="[examples/train/sokoban/test_sokoban_vision.yaml,examples/train/sokoban/dev_sokoban_vision.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     algorithm.adv_estimator=grpo \
     trainer.harness=concat \
     data.train_batch_size=32 \

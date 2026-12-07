@@ -12,7 +12,6 @@ nothing here executed the method -- only asserted things about its source text.
 
 from __future__ import annotations
 
-import pytest
 
 from vagen.training.agent_loop.gym_loop import GymLoop
 
@@ -102,7 +101,7 @@ def test_every_per_row_column_the_loop_publishes_survives_the_trip_to_the_traine
     # Not per-row identity: these are either per-rollout (restored from the input batch),
     # consumed inside the loop, or turned into tensors before the trip.
     not_identity = {"traj_idx", "reward_extra_info", "image_data", "per_token_reward",
-                    "last_turn", "response_mask", "logprobs", "metrics"}
+                    "response_mask", "logprobs", "metrics"}
 
     published = set()
     for out in _outputs():
@@ -141,11 +140,6 @@ def test_one_episode_id_for_all_rows_of_an_episode():
     assert len(ids) == 1, "rows of one episode disagree about which episode they are"
 
 
-def test_last_turn_is_marked_once():
-    flags = [o.extra_fields["last_turn"] for o in _outputs()]
-    assert flags == [False, True], flags
-
-
 def test_a_dropped_conversation_does_not_renumber_the_ones_after_it():
     """The id says which conversation this is, so it cannot be the array index.
 
@@ -171,8 +165,3 @@ def test_a_dropped_conversation_does_not_renumber_the_ones_after_it():
                             {"group_idx": "g-1", "traj_idx": 0}, "ep-abc", _NoCompaction())
     ids = [o.extra_fields["conversation_id"] for o in outs]
     assert ids == [0, 2, 3], f"the gap was closed up and everything after it renumbered: {ids}"
-    # ★ And last_turn has to survive the same gap. Comparing the ordinal against
-    # `len(rows) - 1` marks ordinal 2 -- the middle row -- and leaves the real last one
-    # unflagged. The whole suite passed with that bug in place.
-    flags = [o.extra_fields["last_turn"] for o in outs]
-    assert flags == [False, False, True], f"last_turn followed the gap: {flags}"

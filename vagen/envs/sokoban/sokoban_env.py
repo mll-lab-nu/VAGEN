@@ -1,29 +1,22 @@
+import asyncio
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
 from PIL import Image
 
-# from gym_sokoban.envs.sokoban_env import SokobanEnv
+from vagen.envs import GymImageEnv, HasStateReward
+from vagen.envs._common.observations import numpy_to_pil
 from vagen.envs.sokoban.patch_sokoban_env import PatchedSokobanEnv as SokobanEnv
+from vagen.envs.sokoban.state_reward_spec import SPEC as SOKOBAN_STATE_REWARD_SPEC
 from vagen.envs.sokoban.utils.prompt import (
     action_template,
     format_prompt,
     init_observation_template,
     system_prompt,
 )
-from .utils.utils import parse_response, numpy_to_pil
-from .utils.prompt_examples import resolve_prompt_examples
-
-
-from vagen.envs import GymImageEnv
-from vagen.envs import HasStateReward
-from vagen.envs.sokoban.state_reward_spec import SPEC as SOKOBAN_STATE_REWARD_SPEC
-
-import asyncio
-from dataclasses import dataclass
-from typing import Any, Dict, Tuple, List, Optional
-
-
-from dataclasses import dataclass
-from typing import Optional, Tuple
+from vagen.envs.sokoban.utils.prompt_examples import resolve_prompt_examples
+from vagen.envs.sokoban.utils.utils import PROMPT_FORMATS, parse_response
 
 
 @dataclass
@@ -81,6 +74,8 @@ class SokobanEnvConfig:
             value = getattr(self, name)
             if isinstance(value, (float, np.floating)) and not float(value).is_integer():
                 raise ValueError(f"{name} must be an integer")
+        if self.prompt_format not in PROMPT_FORMATS | {"free_wm"}:
+            raise ValueError(f"Sokoban prompt_format must be one of {sorted(PROMPT_FORMATS | {'free_wm'})}, got {self.prompt_format!r}")
         self.prompt_examples = resolve_prompt_examples(self.prompt_examples)
         self.map_partition_modulus = int(self.map_partition_modulus)
         self.map_partition_eval_bucket = int(self.map_partition_eval_bucket)
@@ -200,11 +195,8 @@ class Sokoban(GymImageEnv, HasStateReward):
         self.valid_actions = []
         info.update(parsed)
         action_list: List[str] = parsed.get("actions", [])
-        if getattr(self.config, "strict_format", True) and not parsed.get("format_correct", False):
-            # The turn still happens and still costs a step; it simply does nothing. That
-            # is the point -- a malformed turn has to be worse than a well-formed one, and
-            # under `wm` "malformed" means the perception/reasoning/prediction sections the
-            # prompt asked for are missing, not merely that the action was unparseable.
+        if self.config.strict_format and not parsed.get("format_correct", False):
+            # A malformed turn still costs a step but does nothing.
             action_list = []
         # Copy current player position (read-only)
         prev_player_pos = np.array(self.env.player_position, copy=True)
@@ -235,20 +227,7 @@ class Sokoban(GymImageEnv, HasStateReward):
                 metrics["turn_metrics"]["action_is_valid"] = False
                 break
 
-        # ★ The format reward is for the FORMAT, and must be gated on `format_correct` --
-        # not on having produced a runnable action. This paid out for any response the
-        # forgiving extractor could salvage an action from, which is the one thing it must
-        # not do: `parse_wm` is deliberately two-tier, strict for `format_correct` and
-        # lenient for extraction, so that a malformed turn still keeps its data. Paying the
-        # bonus on the lenient test collapses the two tiers and removes every incentive to
-        # write the tags at all.
-        #
-        # Under `prompt_format=wm` the policy is asked for
-        # <perception>/<reasoning>/<prediction>/<answer>; writing them costs ~100 tokens and,
-        # with this bug, earned exactly what emitting `<answer>Left, Left</answer>` alone
-        # earned. Sokoban rollouts duly collapsed to that. frozenlake, navigation and
-        # primitive_skill all gate on `format_correct`; sokoban was the only one that did
-        # not, and it computes the flag ~25 lines above for `action_is_valid`.
+        # Gate on strict `format_correct`, not on a salvaged action, or the tags stop paying.
         if self.valid_actions and parsed.get("format_correct", False):
             reward += self.config.format_reward
 
@@ -289,14 +268,6 @@ class Sokoban(GymImageEnv, HasStateReward):
         """
         multi_modal_input: Optional[Dict[str, List[Image.Image]]] = None
 
-        # Build format prompt (without example in obs)
-        format_prompt_str = format_prompt(
-            max_actions_per_step=self.config.max_actions_per_step,
-            action_sep=self.config.action_sep,
-            add_example=False,
-            prompt_format=self.config.prompt_format,
-        )
-
         if self.config.render_mode == "vision":
             # Offload blocking render to a thread pool
             rgb_array = await asyncio.to_thread(self.env.render, "rgb_array")
@@ -308,9 +279,9 @@ class Sokoban(GymImageEnv, HasStateReward):
             img_str = self._grid_to_text()
 
         if init_obs:
-            obs_str = init_observation_template(img_str) + "\n" #+ format_prompt_str
+            obs_str = init_observation_template(img_str) + "\n"
         else:
-            obs_str = action_template(self.valid_actions, img_str) + "\n" #+ format_prompt_str
+            obs_str = action_template(self.valid_actions, img_str) + "\n"
 
         obs: Dict[str, Any] = {"obs_str": obs_str}
         if multi_modal_input is not None:

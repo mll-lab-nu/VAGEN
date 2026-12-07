@@ -377,7 +377,7 @@ envs:
 ```
 
 Before spending GPU time on it, check the judge can actually do the conversion on your
-environment: `JUDGE_URL=http://127.0.0.1:8123/v1 python tools/judge_eval.py` scores it
+environment: `JUDGE_URL=http://127.0.0.1:8123 python tools/judge_eval.py` scores it
 against hand-labelled cases. A judge that reads the descriptions wrong pays a reward
 signal that looks like learning.
 

@@ -443,7 +443,6 @@ def test_an_unusable_observation_ceiling_is_refused_not_silently_emptied():
 
     A ceiling that cannot hold one observation is a config error, and has to say so.
     """
-    from vagen.rollout.client import ContextTooLarge
 
     adapter = _Adapter()
     wf = GenericVisionInferenceWorkflow(

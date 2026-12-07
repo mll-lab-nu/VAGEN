@@ -12,7 +12,6 @@ template and a stub can be made to agree with any implementation.
 
 from __future__ import annotations
 
-import glob
 
 import pytest
 

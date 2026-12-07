@@ -73,6 +73,8 @@ class QwenModelAdapter(ModelAdapter):
         if opening:
             return list(ids), images
 
+        # The scaffold minus the separator that ends its last message, which belongs to
+        # the new edge.
         prefix = self._template_prefix()[: -len(self.message_separator()) or None]
         if list(ids)[: len(prefix)] != prefix:
             raise ValueError(
@@ -90,6 +92,7 @@ class QwenModelAdapter(ModelAdapter):
         return self._ph_cache
 
     def message_separator(self) -> list[int]:
+        """Tokens the template puts after a message's end-of-turn token, e.g. ChatML's newline."""
         if self._sep_cache is not None:
             return self._sep_cache
         self._sep_cache = []

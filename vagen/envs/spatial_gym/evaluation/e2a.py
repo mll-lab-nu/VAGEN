@@ -1,7 +1,6 @@
 """E2A: object coordinates and orientations identification task."""
 
 from typing import List, Tuple
-import numpy as np
 
 from .tasks import BaseEvaluationTask, retry_generate_question
 from ..core.object import Object

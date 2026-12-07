@@ -10,24 +10,19 @@ class ConcatHarness(BaseHarness):
 
     splits_episode_across_rows = False
 
-    def __init__(self, response_len: int | None = None, floor: int = 1, **_cfg):
-        self.response_len = response_len
-        self.floor = max(1, floor)
-        self.summarised_conversations: set[str] = set()
-
     async def run_episode(self, client, env) -> None:
         observation, _info = await env.reset()
         messages = [await env.system_prompt(), obs_to_message(observation)]
         spent = 0
 
         while True:
-            pending = 0 if not spent else client.size([messages[-1]])
+            pending = 0 if not spent else client.measure([messages[-1]])
             limit = self.generation_limit(self.response_len, self.floor, spent, pending)
             if limit == 0:
                 env.truncate("no_room")
                 return
             response = await client.create(messages, **self.sampling(limit))
-            if self.empty(response):
+            if response.is_empty:
                 env.truncate("empty_generation")
                 return
             spent = response.usage.response_tokens

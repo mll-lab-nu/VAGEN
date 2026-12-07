@@ -10,7 +10,7 @@ Stateful means each client gets a persistent session: the server keeps the envir
 - A generic FastAPI server (`GymService`) that handles routing, auth, and concurrency.
 - A handler base class (`BaseGymHandler`) that manages sessions and timeout cleanup.
 - Multipart encoding for passing images + JSON over HTTP.
-- Retry, failover, and URL pool support on the client side.
+- Retry, connect-time failover, and URL pool support on the client side.
 
 **What you write:**
 

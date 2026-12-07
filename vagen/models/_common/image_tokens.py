@@ -78,26 +78,10 @@ def replace_image_tokens_for_logging(
     return replaced[0] if single else replaced
 
 
-#: Families that declare their image placeholder nowhere we can read it. Keyed on the
-#: class name of whatever is passed in; the value returns that family's placeholder ids.
-#:
-#: Empty, and that is the point: every family checked so far declares them, and an entry
-#: here should be a deliberate statement that we support a family which does not. The
-#: alternative -- matching a list of likely spellings -- is a table that grows with every
-#: model and whose misses are silent.
+#: Families that declare their image placeholder nowhere readable, keyed on the class name
+#: of the processor/tokenizer; the value returns that family's placeholder ids. Empty:
+#: every supported family declares them.
 IMAGE_TOKEN_ADAPTERS: dict = {}
-
-
-def register_image_tokens(*tokenizer_classes: str):
-    """Declare how a family spells its image placeholder."""
-
-    def wrap(fn):
-        for name in tokenizer_classes:
-            IMAGE_TOKEN_ADAPTERS[name] = fn
-        return fn
-
-    return wrap
-
 
 
 def image_token_ids(source) -> set:

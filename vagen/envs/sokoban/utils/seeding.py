@@ -1,8 +1,9 @@
-import os
 import random
-import logging
 from contextlib import contextmanager
+
 import numpy as np
+
+
 @contextmanager
 def set_seed(seed):
     random_state = random.getstate()

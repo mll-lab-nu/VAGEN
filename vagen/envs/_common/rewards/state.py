@@ -12,12 +12,7 @@ environment exposes a closed-vocabulary parser, by the optional exact scorer. Bo
 feed the same F1 and reward-composition logic.
 
 ★ Each score is paid **per span** -- on the last token of the section that earned it. The
-environment decides where a reward belongs and remains independent of the downstream
-advantage estimator.
-
-This used to be a ``placement`` setting resolved from ``algorithm.adv_estimator``, which
-put the estimator's business inside the environment and made the two a single choice
-spread across two configs.
+environment decides where a reward belongs, independent of the advantage estimator.
 
 Enabling either reward requires the complete canonical WM response. The switches decide
 which descriptions the judge scores, while the protocol remains stable across runs. A
@@ -48,8 +43,7 @@ TAGS = {"state_estimation": "perception", "transition_prediction": "prediction"}
 #:
 #: 0.334 is the uniform-random floor rather than the 0.428 constant-answer floor, so a
 #: policy that finds the most common relation and repeats it still earns a little. Raise
-#: it to 0.428 to make the calibration stricter. The measurement is reproducible with
-#: ``tools/calibrate_sokoban_state_reward.py``.
+#: it to 0.428 to make the calibration stricter.
 DEFAULT_SCORE_BASE = 0.334
 CREDIT_SITES = ("section_end", "turn_end")
 AGGREGATIONS = ("per_turn", "episode_mean")
@@ -221,14 +215,9 @@ class StateRewardWrapper:
 
     # ------------------------------------------------------------------- stepping
     async def step(self, action: str, response_token_ids=None, tokenizer=None):
-        """Score the descriptions, then return what the env it wraps returns.
+        """Score the descriptions, then return the wrapped env's four-tuple.
 
-        Four values, not the five of ``BaseEnv``. This wrapper stands in for a plain gym
-        environment and is consumed by ``GymEnvAdapter``, which is the thing that speaks
-        the five-value contract, with this underneath it. Returning five made every step
-        raise "too many values to unpack (expected 4)" -- 1006 turns of it, reaching the
-        cluster as a model that earned zero reward rather than as a wrapper with the
-        wrong arity.
+        Four values (gym contract), not five: ``GymEnvAdapter`` above this speaks ``BaseEnv``.
         """
         before = self.spec.relations(self.env)
         obs, reward, done, info = await self.env.step(action)
@@ -367,14 +356,8 @@ class StateRewardWrapper:
         This environment does not ask what the advantage estimator is. A reward belongs
         where it was earned, and per-span placement preserves that information.
 
-        The outcome reward is different in kind -- it is the environment's verdict on the
-        whole turn, not on any span of text -- so it goes on the turn's last token.
-
-        Cost, stated because it is the price of the decoupling and not free: locating a
-        span needs ``token_offsets``, which decodes every prefix of the response, O(n)
-        decodes over O(n) characters once per turn per rollout. The old ``turn_end``
-        placement skipped the tokenizer entirely. It bought that by knowing which
-        estimator was downstream.
+        The outcome reward is the environment's verdict on the whole turn, so it goes on
+        the turn's last token. Locating spans costs one prefix decode per response token.
         """
         offsets = token_offsets(list(token_ids), tokenizer)
         auxiliary = [0.0] * len(offsets)

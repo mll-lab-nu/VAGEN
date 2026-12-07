@@ -7,7 +7,6 @@ three validation runs produced no table at all while everything reported success
 
 from __future__ import annotations
 
-import pytest
 
 from vagen.utils.wandb_episodes import EpisodeTableLogger, _PER_EPISODE, _Renderer
 

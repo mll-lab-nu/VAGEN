@@ -10,11 +10,6 @@ class NoConcatHarness(BaseHarness):
 
     splits_episode_across_rows = True
 
-    def __init__(self, response_len: int | None = None, floor: int = 1, **_cfg):
-        self.response_len = response_len
-        self.floor = max(1, floor)
-        self.summarised_conversations: set[str] = set()
-
     async def run_episode(self, client, env) -> None:
         observation, _info = await env.reset()
         observation = obs_to_message(observation)
@@ -26,7 +21,7 @@ class NoConcatHarness(BaseHarness):
                 env.truncate("no_room")
                 return
             response = await client.create([system, observation], **self.sampling(limit))
-            if self.empty(response):
+            if response.is_empty:
                 env.truncate("empty_generation")
                 return
             observation, _reward, terminated, truncated, _info = await env.step(response)

@@ -1,5 +1,4 @@
 import numpy as np
-from typing import List
 
 from ...core.room import BaseRoom
 from ...core.object import Object, Agent

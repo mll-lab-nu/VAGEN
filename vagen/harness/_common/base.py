@@ -18,6 +18,15 @@ class BaseHarness(ABC):
 
     splits_episode_across_rows: bool = True
 
+    def __init__(self, response_len: int | None = None, floor: int = 1, **_cfg):
+        #: VERL's response region; ``None`` means no accounting (a closed API).
+        self.response_len = response_len
+        #: The smallest generation worth making.
+        self.floor = max(1, floor)
+        #: Conversations that ended in a summary rather than an environment step; the
+        #: advantage estimator must not treat that seam as a transition.
+        self.summarised_conversations: set[str] = set()
+
     @abstractmethod
     async def run_episode(self, client, env) -> None:
         """Run until the environment reports termination or truncation."""
@@ -39,11 +48,6 @@ class BaseHarness(ABC):
     @staticmethod
     def sampling(limit: int | None) -> dict:
         return {} if limit is None else {"sampling_params": {"max_new_tokens": limit}}
-
-    @staticmethod
-    def empty(response) -> bool:
-        """Whether a backend exhausted its retries without producing an action."""
-        return bool(response.is_empty)
 
 
 def assistant(text: str) -> Msg:

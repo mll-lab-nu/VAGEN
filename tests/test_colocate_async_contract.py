@@ -202,7 +202,7 @@ def test_v1_filter_state_does_not_ride_on_extra_info():
     """verl swaps the KVBatchMeta for kv_batch_put's return between filter and advantage."""
     source = Path("vagen/training/trainer/v1.py").read_text(encoding="utf-8")
     assert 'extra_info["vagen_advantage_scale"]' not in source
-    assert "_vagen_pending_advantage" in source
+    assert "_vagen_pending_advantage_scale" in source
 
 
 def test_v1_side_channels_are_written_back_to_transfer_queue():
@@ -228,12 +228,14 @@ def test_vagen_config_supplies_v1_sampling_defaults_missing_from_pinned_verl():
 
 
 def test_v1_inherits_best_actor_validation_hook():
+    pytest.importorskip("transfer_queue")
     from vagen.training.trainer.v1 import VagenV1Mixin
 
     assert hasattr(VagenV1Mixin, "_vagen_maybe_save_best_actor")
 
 
 def test_v1_shutdown_stops_dataloader_workers_before_ray_teardown():
+    pytest.importorskip("transfer_queue")
     from vagen.training.trainer.v1 import VagenV1Mixin
 
     class Iterator:
@@ -257,6 +259,7 @@ def test_v1_shutdown_stops_dataloader_workers_before_ray_teardown():
 
 
 def test_tq_worker_accepts_vagen_dataset_without_an_index_column():
+    pytest.importorskip("transfer_queue")
     import torch
     from tensordict import TensorDict
 
@@ -276,6 +279,7 @@ def test_tq_worker_accepts_vagen_dataset_without_an_index_column():
 async def test_tq_worker_rejects_empty_sessions_and_preserves_each_rows_token_reward(
     monkeypatch,
 ):
+    pytest.importorskip("transfer_queue")
     import torch
     from verl.experimental.agent_loop import AgentLoopOutput
 
@@ -436,7 +440,7 @@ def test_v1_advantage_persists_value_mask_and_turn_id(monkeypatch):
     assert [row.tolist() for row in writes["value_mask"].unbind()] == [[1, 0], [1]]
     assert [row.tolist() for row in writes["turn_id"].unbind()] == [[0, 0], [1]]
 
-    materialized = trainer._vagen_materialize_validation_rows(meta)
+    materialized = trainer._vagen_materialize_rows(meta)
     from verl import DataProto
     from tensordict import TensorDict
     from vagen.utils.concat_val_multi_turn import concat_val_multi_turn

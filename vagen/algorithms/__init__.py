@@ -1,20 +1,19 @@
 """Training-algorithm facade and registry."""
 
 from vagen.algorithms._common import *  # noqa: F401,F403
-from vagen.algorithms.bi_level_gae import SPEC as BI_LEVEL_GAE
-from vagen.algorithms.default_gae import SPEC as DEFAULT_GAE
-from vagen.algorithms.token_level_gae import SPEC as TOKEN_LEVEL_GAE
-from vagen.algorithms.trajectory_grpo import SPEC as TRAJECTORY_GRPO
-from vagen.algorithms.turn_level_gae import SPEC as TURN_LEVEL_GAE
+
+# Importing each estimator package is what registers it.
+from vagen.algorithms import (  # noqa: F401
+    bi_level_gae,
+    default_gae,
+    token_level_gae,
+    trajectory_grpo,
+    turn_level_gae,
+)
 
 __all__ = [
     "ALGORITHMS",
     "AlgorithmSpec",
-    "BI_LEVEL_GAE",
-    "DEFAULT_GAE",
-    "TOKEN_LEVEL_GAE",
-    "TRAJECTORY_GRPO",
-    "TURN_LEVEL_GAE",
     "AdvantageInputs",
     "AdvantageOutputs",
     "CRITIC_ESTIMATORS",
@@ -27,10 +26,8 @@ __all__ = [
     "needs_value_mask",
     "publishes_turn_id",
     "register_algorithm",
-    "register_sentinel_adv_est",
     "register_trajectory_adv_est",
     "registered_algorithms",
     "requires_undiscounted",
-    "resolve_algorithm",
     "spans_rows",
 ]
