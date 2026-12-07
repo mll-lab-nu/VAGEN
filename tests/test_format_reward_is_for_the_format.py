@@ -151,6 +151,28 @@ def test_sokoban_strict_format_discards_the_salvaged_action():
     )
 
 
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize(
+    "response",
+    [
+        "<answer>Right</answer>",
+        "<think>x<answer>Right</answer>",
+        "<think>x</think><answer>Right,Right,Right,Right,Right,Right</answer>",
+    ],
+)
+def test_frozenlake_strict_format_discards_the_salvaged_action(strict, response):
+    import asyncio
+
+    from vagen.envs.frozenlake.frozenlake_env import FrozenLake, FrozenLakeEnvConfig
+
+    assert FrozenLakeEnvConfig().strict_format is True
+    env = FrozenLake({"desc": ["SG", "FF"], "strict_format": strict})
+    asyncio.run(env.reset(seed=0))
+    _, reward, done, info = asyncio.run(env.step(response))
+    assert info["format_correct"] is False
+    assert (reward, done, info["success"]) == ((0.0, False, False) if strict else (1.0, True, True))
+
+
 # --------------------------------------------------------------- the reward gate itself
 
 
@@ -230,15 +252,14 @@ def test_navigation_format_rewards_require_canonical_format():
     assert compute_reward(bad, ["MoveAhead"], True, 0.2, 0.1, 1.0, True) == 1.0
 
 
-def test_strict_format_never_turns_off_the_format_reward_gate():
+@pytest.mark.parametrize(
+    "env_module", ["vagen.envs.sokoban.sokoban_env", "vagen.envs.frozenlake.frozenlake_env"]
+)
+def test_strict_format_never_turns_off_the_format_reward_gate(env_module):
     import ast
-    import inspect
-
-    from vagen.envs.sokoban.sokoban_env import Sokoban
-
     import textwrap
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(Sokoban.step)))
+    tree = ast.parse(textwrap.dedent(_gate_source(env_module)))
 
     pay = next(n for n in ast.walk(tree)
                if isinstance(n, ast.If) and "format_reward" in ast.unparse(n.body))

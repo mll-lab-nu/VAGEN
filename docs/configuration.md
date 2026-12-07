@@ -293,7 +293,7 @@ and builds `TurnLimit`. Sokoban
 | `max_actions_per_step`, `action_sep`, `dim_room`, `num_boxes`, `max_steps`, `min_solution_steps` | | |
 
 FrozenLake's defaults are **not** the same — `prompt_format` defaults to `free_think` and
-`format_reward` to `0.02`. Read the dataclass for the environment you are configuring.
+`format_reward` to `0.02` (`strict_format` is `true` in both). Read the dataclass for the environment you are configuring.
 
 ### `prompt_format`
 
