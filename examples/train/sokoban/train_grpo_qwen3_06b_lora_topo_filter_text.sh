@@ -22,10 +22,6 @@ SEED=${SEED:-1}
 # ---- end user-adjustable ----
 
 python3 -m vagen.training.main \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     data.train_files=examples/train/sokoban/train_sokoban_wm_think_text.yaml \
     data.val_files="[examples/train/sokoban/test_sokoban_wm_think_text.yaml,examples/train/sokoban/dev_sokoban_wm_think_text.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \

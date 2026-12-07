@@ -25,16 +25,11 @@ SEED=${SEED:-1}
 source "$(dirname "$0")/../../../scripts/start_judge.sh"
 
 python3 -m vagen.training.main \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     data.train_files=examples/train/sokoban/train_sokoban_vision_sr.yaml \
     data.val_files="[examples/train/sokoban/test_sokoban_vision_sr.yaml,examples/train/sokoban/dev_sokoban_vision_sr.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
     ++data.env_overrides.state_reward.judge_base_url="${JUDGE_URL}/v1" \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=default_gae \
     trainer.harness=concat \

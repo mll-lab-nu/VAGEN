@@ -22,15 +22,10 @@ SEED=${SEED:-1}
 # ---- end user-adjustable ----
 
 python3 -m vagen.training.main \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     data.train_files=examples/train/navigation/train_navigation.yaml \
     data.val_files=examples/train/navigation/test_navigation.yaml \
     trainer.save_best_actor=False \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=default_gae \
     trainer.harness=concat \

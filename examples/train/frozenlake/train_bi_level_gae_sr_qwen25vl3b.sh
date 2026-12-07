@@ -34,7 +34,6 @@ python3 -m vagen.training.main \
     data.train_files=examples/train/frozenlake/train_frozenlake_vision_sr.yaml \
     data.val_files="[examples/train/frozenlake/test_frozenlake_vision_sr.yaml,examples/train/frozenlake/dev_frozenlake_vision_sr.yaml]" \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=bi_level_gae \
     algorithm.gamma=1.0 \
@@ -49,11 +48,7 @@ python3 -m vagen.training.main \
     data.max_response_length=4000 \
     actor_rollout_ref.actor.ppo_mini_batch_size=32 \
     actor_rollout_ref.rollout.n=1 \
-    actor_rollout_ref.rollout.full_determinism=True \
     +actor_rollout_ref.rollout.engine_kwargs.sglang.attention_backend=flashinfer \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     trainer.n_gpus_per_node="${NGPUS_PER_NODE}" \
     trainer.total_training_steps=401 \
     trainer.project_name="${PROJECT_NAME}" \

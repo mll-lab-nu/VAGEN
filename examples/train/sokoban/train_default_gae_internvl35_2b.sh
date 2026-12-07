@@ -22,10 +22,6 @@ SEED=${SEED:-1}
 # ---- end user-adjustable ----
 
 python3 -m vagen.training.main \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     data.train_files=examples/train/sokoban/train_sokoban_vision_internvl.yaml \
     data.val_files="[examples/train/sokoban/test_sokoban_vision_internvl.yaml,examples/train/sokoban/dev_sokoban_vision_internvl.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
@@ -36,7 +32,6 @@ python3 -m vagen.training.main \
     +actor_rollout_ref.rollout.engine_kwargs.sglang.enable_strict_thinking=True \
     actor_rollout_ref.model.path="${MODEL}" \
     actor_rollout_ref.model.use_fused_kernels=False \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=default_gae \
     trainer.harness="${HARNESS}" \

@@ -19,15 +19,10 @@ SEED=${SEED:-1}
 # ---- end user-adjustable ----
 
 python3 -m vagen.training.main \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     data.train_files=examples/train/primitive_skill/train_primitive_skill.yaml \
     data.val_files="[examples/train/primitive_skill/test_primitive_skill.yaml,examples/train/primitive_skill/dev_primitive_skill.yaml]" \
     ++trainer.best_actor_data_source=dev \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=default_gae \
     trainer.harness=concat \
