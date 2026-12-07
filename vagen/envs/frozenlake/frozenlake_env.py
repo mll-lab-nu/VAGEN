@@ -35,6 +35,7 @@ class FrozenLakeEnvConfig:
     prompt_format: str = "free_think"  # "free_think" or "wm"
     format_reward: float = 0.02         # Reward for following the format correctly
     success_reward: float = 1.0       # Reward for reaching the goal
+    strict_format: bool = True         # Discard actions salvaged from a malformed response
 
     def __post_init__(self) -> None:
         if self.prompt_format not in PROMPT_FORMATS:
@@ -165,6 +166,8 @@ class FrozenLake(GymImageEnv, HasStateReward):
         self.valid_actions = []
         info.update(parsed)
         action_list: List[str] = parsed.get("actions", [])
+        if self.config.strict_format and not parsed.get("format_correct", False):
+            action_list = []
 
         # Copy current player position
         prev_player_pos = self._get_player_position()
