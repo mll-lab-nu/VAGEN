@@ -159,7 +159,7 @@ def parse_answer_sections(response: str, *, lenient: bool = False) -> ResponseSe
     """
     if lenient:
         thinking, close, tail = response.rpartition("</think>")
-        match = re.fullmatch(rf"({_UNTAGGED}){_strict_tag(ANSWER)}\s*", tail, re.DOTALL)
+        match = re.fullmatch(rf"((?:(?!</?{ANSWER}>).)*){_strict_tag(ANSWER)}\s*", tail, re.DOTALL)
         reasoning = (thinking + close + match.group(1)).strip() if match else ""
         answer_group = 2
     else:

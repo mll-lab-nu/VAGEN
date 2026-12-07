@@ -161,6 +161,10 @@ def test_a_duplicated_section_is_not_the_canonical_format(response, fmt):
     assert all("<" not in a for a in p["actions"])
 
 
+def test_answer_format_still_treats_other_tags_as_reasoning():
+    assert parse_response(CANONICAL, prompt_format="answer")["format_correct"] is True
+
+
 def test_answer_format_allows_drafts_inside_closed_thinking():
     p = parse_response("maybe <answer>Up</answer></think><answer>Left</answer>", prompt_format="answer")
     assert p["format_correct"] is True

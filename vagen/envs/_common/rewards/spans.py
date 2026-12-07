@@ -12,8 +12,6 @@ the sequence being trained -- silently, since both are well-formed.
 
 from __future__ import annotations
 
-import re
-
 
 def token_offsets(token_ids: list[int], tokenizer) -> list[int]:
     """Character offset at which each token ends, decoding prefixes of what was emitted.
@@ -59,8 +57,11 @@ def tagged_span(text: str, tag: str) -> tuple[int, int] | None:
     are drafts in a native-thinking prefix.
     """
     start = text.rfind(f"<{tag}>")
-    match = re.compile(rf"<{tag}>(.*?)</{tag}>", re.DOTALL).match(text, start) if start >= 0 else None
-    return match.span(1) if match else None
+    if start < 0:
+        return None
+    start += len(f"<{tag}>")
+    end = text.find(f"</{tag}>", start)
+    return (start, end) if end >= 0 else None
 
 
 def spread(value: float, indices: list[int], length: int) -> list[float]:
