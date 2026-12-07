@@ -10,8 +10,8 @@
 #
 #   bash examples/train/spatial_gym/train_default_gae_qwen25vl7b.sh [hydra overrides...]
 #
-# Every value below is passed explicitly; appended overrides win. Shared defaults that
-# are not listed here live in vagen/configs/vagen_multiturn.yaml.
+# Appended overrides win. Everything not set here (rollout engine, checkpointing, save/test
+# cadence, ...) comes from vagen/configs/vagen_multiturn.yaml.
 
 set -xeuo pipefail
 # sglang's VLM embedding cache can serve stale image embeddings after a weight sync.
@@ -44,19 +44,10 @@ python3 -m vagen.training.main \
     actor_rollout_ref.rollout.max_model_len=22528 \
     actor_rollout_ref.actor.ppo_mini_batch_size=32 \
     actor_rollout_ref.rollout.n=1 \
-    actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
     actor_rollout_ref.rollout.gpu_memory_utilization=0.5 \
-    actor_rollout_ref.rollout.max_num_batched_tokens=10000 \
-    actor_rollout_ref.rollout.enforce_eager=True \
-    actor_rollout_ref.rollout.enable_chunked_prefill=True \
     trainer.n_gpus_per_node="${NGPUS_PER_NODE}" \
-    trainer.nnodes=1 \
-    trainer.critic_warmup=0 \
-    trainer.save_freq=100 \
-    trainer.test_freq=20 \
     trainer.total_training_steps=401 \
     trainer.project_name="${PROJECT_NAME}" \
     trainer.experiment_name="${EXPERIMENT_NAME}" \
-    actor_rollout_ref.actor.checkpoint.save_contents="['model','hf_model','optimizer','extra']" \
     seed="${SEED}" \
     "$@"
