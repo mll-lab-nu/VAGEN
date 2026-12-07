@@ -64,6 +64,7 @@ class _Trainer(VagenV0Mixin, _FakeBase):
         self.timing_raw = {}
         self.global_steps = 7
         self.actor_rollout_wg = types.SimpleNamespace(world_size=4)
+        self.use_critic = False
         self._hf_upload_manager = hf or MagicMock(**{"should_upload.return_value": False})
         # what _vagen_init would set up; tests bypass it since it builds a real uploader
         self._vagen_image_actors = {}
@@ -786,12 +787,12 @@ def _split_batch(n, width=3):
     )
 
 
-def _pad_cfg(actor_mini=16, critic_mini=0, critic_enable=False, rollout_n=1):
+def _pad_cfg(actor_mini=16, critic_mini=0, rollout_n=1):
     cfg = _cfg()
     cfg.actor_rollout_ref = OmegaConf.create(
         {"actor": {"ppo_mini_batch_size": actor_mini}, "rollout": {"n": rollout_n}}
     )
-    cfg.critic = OmegaConf.create({"enable": critic_enable, "ppo_mini_batch_size": critic_mini})
+    cfg.critic = OmegaConf.create({"enable": None, "ppo_mini_batch_size": critic_mini})
     return cfg
 
 
@@ -828,8 +829,10 @@ def test_an_already_divisible_batch_is_returned_untouched():
 
 
 def test_the_critic_mini_batch_is_honoured_too():
-    """Both the actor's and the critic's split assert on the same row count."""
-    t = _Trainer(_pad_cfg(actor_mini=16, critic_mini=24, critic_enable=True))
+    """Both the actor's and the critic's split assert on the same row count. Whether a
+    critic exists is ``use_critic``: verl builds one for ``gae`` with ``critic.enable`` unset."""
+    t = _Trainer(_pad_cfg(actor_mini=16, critic_mini=24))
+    t.use_critic = True
     t.actor_rollout_wg = types.SimpleNamespace(world_size=4)
     out = t._vagen_pad_rows_for_split(_split_batch(76))
     n = out.batch.batch_size[0]

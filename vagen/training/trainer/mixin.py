@@ -302,7 +302,7 @@ class VagenLogicMixin:
         arr = self.config.get("actor_rollout_ref", None) or {}
         actor_mini = (arr.get("actor", None) or {}).get("ppo_mini_batch_size", 0)
         critic_cfg = self.config.get("critic", None) or {}
-        critic_mini = critic_cfg.get("ppo_mini_batch_size", 0) if critic_cfg.get("enable", False) else 0
+        critic_mini = critic_cfg.get("ppo_mini_batch_size", 0) if self.use_critic else 0
         # Mini batches are counted in prompts; verl multiplies them by rollout.n to get rows.
         rollout_n = (arr.get("rollout", None) or {}).get("n", 1) or 1
         multiple = row_multiple_required(

@@ -86,6 +86,6 @@ def episode_turns(data: DataProto) -> dict[str, float]:
 
 @register_metric("reward_variance")
 def reward_variance(data: DataProto, ddof=0) -> float:
-    """Mean over prompt groups of the within-group variance of row reward totals."""
+    """Mean over prompt groups of the within-group variance of episode reward totals."""
     variances, _ = group_reward_variances(data, ddof)
     return float(np.mean(list(variances.values()))) if variances else 0.0

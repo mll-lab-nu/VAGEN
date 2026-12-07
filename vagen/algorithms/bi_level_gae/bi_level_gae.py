@@ -19,11 +19,15 @@ from vagen.algorithms._common import (
 from vagen.algorithms._common.packing import _backward_gae, _pack
 
 
-def _variable_clock_gae(packed, gamma_turn: float, lambda_turn: float, lambda_token: float):
-    """One GAE recursion with token time inside actions and turn time across them."""
-    boundary, dtype = packed.boundary(), packed.seq_v.dtype
-    gamma = torch.where(boundary, gamma_turn, 1.0).to(dtype)
-    lam = torch.where(boundary, lambda_turn, lambda_token).to(dtype)
+def _variable_clock_gae(packed, seam, gamma_turn: float, lambda_turn: float, lambda_token: float):
+    """One GAE recursion with token time inside actions and turn time across them.
+
+    A compaction seam ends a turn in the token stream but no environment step follows it,
+    so crossing it is free (``gamma = lambda = 1``).
+    """
+    turn, dtype = packed.boundary() & ~seam, packed.seq_v.dtype
+    gamma = torch.where(turn, gamma_turn, 1.0).to(dtype)
+    lam = torch.where(seam, 1.0, torch.where(turn, lambda_turn, lambda_token)).to(dtype)
     return _backward_gae(packed.seq_r, packed.seq_v, packed.valid, gamma, lam)
 
 
@@ -50,13 +54,14 @@ def compute_bi_level_gae(inputs: AdvantageInputs):
 
     with torch.no_grad():
         packed = _pack(inputs)
+        seam = packed.seam(inputs.ends_with_summary)
 
         # Token transitions are undiscounted; crossing an environment transition spends
         # gamma_turn and lambda_turn once, so the horizon does not depend on verbosity.
-        token_adv = _variable_clock_gae(packed, gamma_turn, lambda_turn, lambda_token)
+        token_adv = _variable_clock_gae(packed, seam, gamma_turn, lambda_turn, lambda_token)
         if bi_level_mix != 1.0:
             # Interpolate towards ordinary token GAE (alpha=0: token clock everywhere).
-            token_adv_default = _variable_clock_gae(packed, 1.0, lambda_token, lambda_token)
+            token_adv_default = _variable_clock_gae(packed, seam, 1.0, lambda_token, lambda_token)
             token_adv = token_adv_default + bi_level_mix * (token_adv - token_adv_default)
 
         return packed.emit(
