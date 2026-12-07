@@ -30,6 +30,8 @@ _TAG_ALIASES = {
     ANSWER: (ANSWER, "action"),
 }
 _NATIVE_BOX = re.compile(r"<\|begin_of_box\|>(.*?)<\|end_of_box\|>", re.DOTALL)
+# Content that never crosses a canonical tag, so a strict match cannot absorb a duplicate.
+_UNTAGGED = rf"(?:(?!</?(?:{PERCEPTION}|{REASONING}|{PREDICTION}|{ANSWER})>).)*"
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,15 @@ class ResponseSections:
 
 def _tag(name: str) -> str:
     return rf"<{name}>(.*?)</{name}>"
+
+
+def _strict_tag(name: str) -> str:
+    return rf"<{name}>({_UNTAGGED})</{name}>"
+
+
+def _after_thinking(response: str) -> str:
+    """Text after a closed thinking block, whose drafts are never actions."""
+    return response.rpartition("</think>")[2]
 
 
 def loose_section(response: str, name: str) -> str:
@@ -92,8 +103,8 @@ def parse_wm_sections(response: str, *, allow_native_thinking: bool = False) -> 
         else ("", response)
     )
     pattern = re.compile(
-        rf"^\s*{_tag(PERCEPTION)}\s*{_tag(REASONING)}\s*"
-        rf"{_tag(PREDICTION)}\s*{_tag(ANSWER)}\s*$",
+        rf"^\s*{_strict_tag(PERCEPTION)}\s*{_strict_tag(REASONING)}\s*"
+        rf"{_strict_tag(PREDICTION)}\s*{_strict_tag(ANSWER)}\s*$",
         re.DOTALL,
     )
     match = pattern.match(body)
@@ -110,7 +121,7 @@ def parse_wm_sections(response: str, *, allow_native_thinking: bool = False) -> 
         perception=loose_section(response, PERCEPTION),
         reasoning=loose_section(response, REASONING),
         prediction=loose_section(response, PREDICTION),
-        answer=loose_section(response, ANSWER),
+        answer=loose_section(_after_thinking(response), ANSWER),
         native_thinking=native_thinking,
     )
 
@@ -123,7 +134,7 @@ def parse_free_think_sections(response: str, *, allow_native_answer: bool = Fals
     canonical free-think response.
     """
     reasoning, body = _native_thinking_prefix(response, ANSWER)
-    answer_match = re.fullmatch(rf"\s*{_tag(ANSWER)}\s*", body, re.DOTALL)
+    answer_match = re.fullmatch(rf"\s*{_strict_tag(ANSWER)}\s*", body, re.DOTALL)
     if answer_match and (reasoning or "</think>" in response):
         return ResponseSections(
             reasoning=reasoning,
@@ -131,26 +142,28 @@ def parse_free_think_sections(response: str, *, allow_native_answer: bool = Fals
             format_correct=True,
         )
 
-    native = _NATIVE_BOX.search(body) if allow_native_answer else None
-    # Once thinking closed, drafts inside it are not actions. Search the remainder first.
-    answer = loose_section(body, ANSWER)
-    if not answer and native:
-        answer = native.group(1).strip()
+    tail = _after_thinking(response)
+    native = _NATIVE_BOX.search(tail) if allow_native_answer else None
+    answer = loose_section(tail, ANSWER)
     return ResponseSections(
         reasoning=reasoning or loose_section(response, REASONING),
-        answer=answer,
-        used_native_answer=native is not None and not loose_section(body, ANSWER),
+        answer=answer or (native.group(1).strip() if native else ""),
+        used_native_answer=native is not None and not answer,
     )
 
 
 def parse_answer_sections(response: str, *, lenient: bool = False) -> ResponseSections:
-    """Parse answer-only output; ``lenient`` permits surrounding native reasoning."""
+    """Parse answer-only output; ``lenient`` permits preceding native reasoning.
+
+    Drafts may appear only inside closed thinking; otherwise exactly one answer block.
+    """
     if lenient:
-        match = re.fullmatch(r"\s*(.*?)<answer>(.*?)</answer>\s*", response, re.DOTALL)
-        reasoning = match.group(1).strip() if match else ""
+        thinking, close, tail = response.rpartition("</think>")
+        match = re.fullmatch(rf"((?:(?!</?{ANSWER}>).)*){_strict_tag(ANSWER)}\s*", tail, re.DOTALL)
+        reasoning = (thinking + close + match.group(1)).strip() if match else ""
         answer_group = 2
     else:
-        match = re.fullmatch(r"\s*<answer>(.*?)</answer>\s*", response, re.DOTALL)
+        match = re.fullmatch(rf"\s*{_strict_tag(ANSWER)}\s*", response, re.DOTALL)
         reasoning = ""
         answer_group = 1
     if match:
@@ -161,7 +174,7 @@ def parse_answer_sections(response: str, *, lenient: bool = False) -> ResponseSe
         )
     return ResponseSections(
         reasoning=response.strip(),
-        answer=loose_section(response, ANSWER),
+        answer=loose_section(_after_thinking(response), ANSWER),
     )
 
 

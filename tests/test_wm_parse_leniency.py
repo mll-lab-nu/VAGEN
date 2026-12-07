@@ -143,6 +143,42 @@ def test_wm_think_uses_the_final_native_close_before_the_structured_suffix():
     assert parse_response(native, prompt_format="wm_think")["format_correct"] is True
 
 
+@pytest.mark.parametrize(
+    "response,fmt",
+    [
+        (CANONICAL.replace("<answer>", "<answer>Up</answer><answer>"), "wm"),
+        (CANONICAL.replace("<reasoning>", "<reasoning>R</reasoning><reasoning>"), "wm"),
+        ("t</think>" + CANONICAL + "<answer>Up</answer>", "wm_think"),
+        (CANONICAL.replace("<reasoning>", "<reasoning><perception>x</perception>"), "wm"),
+        ("<think>t</think><answer>Up</answer><answer>Left</answer>", "free_think"),
+        ("<answer>Up</answer> hmm <answer>Left</answer>", "answer"),
+        ("t</think><answer>Up</answer><answer>Left</answer>", "answer"),
+    ],
+)
+def test_a_duplicated_section_is_not_the_canonical_format(response, fmt):
+    p = parse_response(response, prompt_format=fmt)
+    assert p["format_correct"] is False
+    assert all("<" not in a for a in p["actions"])
+
+
+def test_answer_format_still_treats_other_tags_as_reasoning():
+    assert parse_response(CANONICAL, prompt_format="answer")["format_correct"] is True
+
+
+def test_answer_format_allows_drafts_inside_closed_thinking():
+    p = parse_response("maybe <answer>Up</answer></think><answer>Left</answer>", prompt_format="answer")
+    assert p["format_correct"] is True
+    assert p["actions"] == ["left"]
+
+
+@pytest.mark.parametrize("fmt", ["wm", "wm_think", "free_think", "answer"])
+def test_salvage_never_takes_a_draft_from_inside_thinking(fmt):
+    assert parse_response("maybe <answer>Up</answer></think>Action: Down", prompt_format=fmt)[
+        "actions"
+    ] == ["down"]
+    assert parse_response("maybe <answer>Up</answer></think>", prompt_format=fmt)["actions"] == []
+
+
 def test_legacy_free_wm_name_is_only_a_compatibility_alias():
     from vagen.envs.sokoban.utils.utils import PROMPT_FORMATS, parse_response
 

@@ -12,8 +12,6 @@ the sequence being trained -- silently, since both are well-formed.
 
 from __future__ import annotations
 
-import re
-
 
 def token_offsets(token_ids: list[int], tokenizer) -> list[int]:
     """Character offset at which each token ends, decoding prefixes of what was emitted.
@@ -52,9 +50,18 @@ def tokens_covering(span: tuple[int, int], offsets: list[int]) -> list[int]:
 
 
 def tagged_span(text: str, tag: str) -> tuple[int, int] | None:
-    """Character span of the content inside ``<tag>...</tag>``, if present."""
-    match = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
-    return match.span(1) if match else None
+    """Character span of the content inside the last ``<tag>...</tag>``, if present.
+
+    The last opening tag, because a canonical response ends with its structured sections
+    and their content may not contain a canonical tag; earlier occurrences, closed or not,
+    are drafts in a native-thinking prefix.
+    """
+    start = text.rfind(f"<{tag}>")
+    if start < 0:
+        return None
+    start += len(f"<{tag}>")
+    end = text.find(f"</{tag}>", start)
+    return (start, end) if end >= 0 else None
 
 
 def spread(value: float, indices: list[int], length: int) -> list[float]:
