@@ -6,7 +6,7 @@ It inherits from GymImageEnv and transparently forwards all method calls to a re
 
 Features:
 - URL pool support with failover on connect (a session stays on its server)
-- Automatic retry with exponential backoff
+- Automatic retry with exponential backoff (step only when it provably did not run)
 - Session management (connect on reset, cleanup on close)
 - Full GymImageEnv interface compatibility
 
@@ -46,6 +46,18 @@ LOGGER = logging.getLogger(__name__)
 
 class SessionLostError(RuntimeError):
     """The server no longer knows this session (HTTP 404); retrying cannot help."""
+
+
+class StepOutcomeUnknown(RuntimeError):
+    """A step failed after it may have reached the env; retrying could apply it twice."""
+
+
+class _ServerBusy(RuntimeError):
+    """HTTP 503: the server rejected the request before running it."""
+
+
+# Failures that prove the request never reached the env, so even a step may be retried.
+_NOT_APPLIED = (_ServerBusy, httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 def _obs(data: Dict[str, Any], images: Optional[List[Image.Image]]) -> Dict[str, Any]:
@@ -326,7 +338,7 @@ class GymImageEnvClient(GymImageEnv):
                     lost, self._session_id = self._session_id, None  # a later reset reconnects
                     raise SessionLostError(f"session {lost} not found on {base_url}")
                 if response.status_code == 503:
-                    raise RuntimeError("server busy")
+                    raise _ServerBusy("server busy")
 
                 response.raise_for_status()
 
@@ -338,6 +350,8 @@ class GymImageEnvClient(GymImageEnv):
                 raise
             except Exception as e:
                 last_exc = e
+                if method == "step" and not isinstance(e, _NOT_APPLIED):
+                    raise StepOutcomeUnknown(f"step on {base_url} may have been applied: {e!r}") from e
 
                 if attempt == self.retries:
                     LOGGER.error(
