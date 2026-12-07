@@ -10,22 +10,31 @@ from vagen.training.filters._common.registry import register_filter
 
 
 def group_reward_variances(data_proto: DataProto, ddof: int = 0) -> tuple[dict, dict]:
-    """Per group (``group_idx``, else ``uid``): the variance of the rows' total rewards,
-    and the row indices belonging to it. A single-row group has variance 0."""
+    """Per group (``group_idx``, else ``uid``): the variance of its episodes' total rewards,
+    and the row indices belonging to it. An episode is the rows sharing an ``episode_id``,
+    or a single row when that column is absent; a padding copy of an (episode, turn) row
+    is counted once. A single-episode group has variance 0."""
     scores = data_proto.batch["token_level_scores"]
     nt = data_proto.non_tensor_batch
     groups = nt["group_idx"] if "group_idx" in nt else nt["uid"]
+    episodes, turns = nt.get("episode_id"), nt.get("turn_idx")
     if isinstance(scores, torch.Tensor):
         totals = scores.sum(dim=-1).detach().cpu().numpy()
     else:
         totals = np.asarray(scores).sum(axis=-1)
 
-    rewards, indices = defaultdict(list), defaultdict(list)
+    rewards, indices, seen = defaultdict(lambda: defaultdict(float)), defaultdict(list), set()
     for i, (gid, reward) in enumerate(zip(groups, totals)):
-        rewards[str(gid)].append(float(reward))
         indices[str(gid)].append(i)
+        eid = i if episodes is None else str(episodes[i])
+        if turns is not None:
+            if (eid, turns[i]) in seen:
+                continue
+            seen.add((eid, turns[i]))
+        rewards[str(gid)][eid] += float(reward)
     variances = {
-        gid: float(np.var(r, ddof=ddof)) if len(r) > 1 else 0.0 for gid, r in rewards.items()
+        gid: float(np.var(list(r.values()), ddof=ddof)) if len(r) > 1 else 0.0
+        for gid, r in rewards.items()
     }
     return variances, indices
 

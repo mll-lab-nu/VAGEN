@@ -11,11 +11,10 @@ happens is set by how often the policy compacts, which is set by how much it wri
 effective horizon then moves as the policy's verbosity moves, which is not a hyperparameter
 anybody chose.
 
-No estimator in the tree consults the seam today. What is tested here is that the flag is
+``bi_level_gae`` crosses a seam for free. What is tested here is that the flag is
 *computed correctly and reaches the estimator inputs* -- the harness
 knows which conversation it summarised, that reaches ``AdvantageInputs.ends_with_summary``,
-and ``_Packed.seam`` turns it into a per-position mask. That is the contract a custom
-estimator picks up, and it is the half that cannot be re-derived downstream.
+and ``_Packed.seam`` turns it into a per-position mask -- and that ``bi_level_gae`` uses it.
 
 The seam also joins two critic evaluations of the same world state rendered as two
 different pieces of text -- the conversation being closed, and the summary standing in
@@ -184,6 +183,46 @@ def test_more_compactions_do_not_mean_less_credit():
     # 1, so the gap widens without bound as the policy gets more verbose -- this is a
     # drifting horizon, not a constant factor that a tuned lam could absorb.
     assert survives_unfixed[2] / survives_fixed[2] == pytest.approx(lam_high**6, rel=1e-6)
+
+
+def _bi_level_returns(ends_with_summary, lambda_token=1.0):
+    """bi_level_gae on the compact layout, reward 1 on action C's last token, zero critic."""
+    from tensordict import TensorDict
+    from verl.trainer.ppo.core_algos import get_adv_estimator_fn
+
+    mask = _compact_layout()
+    scores = torch.zeros(mask.shape, dtype=torch.float64)
+    scores[1, 5] = 1.0
+    batch = TensorDict(
+        {"token_level_scores": scores, "response_mask": mask, "values": torch.zeros_like(scores)},
+        batch_size=[2],
+    )
+    nt = {
+        "group_idx": np.array(["g", "g"], dtype=object),
+        "traj_idx": np.zeros(2, dtype=int),
+        "turn_idx": np.array([0, 1]),
+        "ends_with_summary": np.asarray(ends_with_summary),
+    }
+    config = _Cfg(gamma=1.0, lam=1.0, gamma_turn=0.9, lambda_turn=0.8,
+                  lambda_token=lambda_token, bi_level_mix=1.0)
+    _, returns = get_adv_estimator_fn("bi_level_gae")(batch=batch, non_tensor_batch=nt, config=config)
+    return returns
+
+
+def test_bi_level_gae_crosses_a_seam_for_free():
+    """A -> C spans two environment steps (A -> B, B -> C) whatever the seam is, so credit
+    reaching A is discounted by (gamma_turn * lambda_turn) twice, not three times."""
+    step = 0.9 * 0.8
+    flagged = _bi_level_returns([True, False])
+    assert flagged[0, 7].item() == pytest.approx(step), "the summary is one step before C"
+    assert flagged[0, 1].item() == pytest.approx(step**2), "A is two steps before C"
+    assert _bi_level_returns([False, False])[0, 1].item() == pytest.approx(step**3)
+
+
+def test_bi_level_gae_spends_no_token_lambda_at_a_seam():
+    """The seam joins two renderings of the same state, so it is not a token step either."""
+    returns = _bi_level_returns([True, False], lambda_token=0.5)
+    assert returns[0, 7].item() == pytest.approx(returns[1, 0].item())
 
 
 # ------------------------------------------ the column reaches the estimator
