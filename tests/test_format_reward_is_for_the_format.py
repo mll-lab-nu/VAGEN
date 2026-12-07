@@ -268,3 +268,4 @@ def test_strict_format_never_turns_off_the_format_reward_gate(env_module):
     drop = next(n for n in ast.walk(tree)
                 if isinstance(n, ast.If) and "action_list = []" in ast.unparse(n.body))
     assert "strict_format" in ast.unparse(drop.test)
+    assert "format_correct" in ast.unparse(drop.test)
