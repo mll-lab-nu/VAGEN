@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
 import hashlib
 import io
@@ -102,27 +103,27 @@ def _room(args):
     return hashlib.sha256(f.tobytes() + s.tobytes()).hexdigest()
 
 
+@functools.lru_cache(maxsize=None)
 def _rooms(seeds, partition, band=(1, 5)):
     with Pool(min(32, os.cpu_count() or 4)) as pool:
-        return set(pool.map(_room, [(s, partition, list(band)) for s in seeds], chunksize=32))
+        return frozenset(pool.map(_room, [(s, partition, list(band)) for s in seeds], chunksize=32))
 
 
 @pytest.fixture(scope="module")
 def held_out():
-    return dict(dev=_rooms(_seeds(DEV), "eval"), test=_rooms(_seeds(TEST), "eval"))
+    return dict(dev=_rooms(tuple(_seeds(DEV)), "eval"), test=_rooms(tuple(_seeds(TEST)), "eval"))
 
 
 # dev is a plain consecutive seed range and may repeat test layouts (measured: 91 of its
 # 329 distinct rooms); it is only used to pick a checkpoint. Train must stay disjoint.
 
 
-@pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()
-                                  if "map_partition: train" in open(p).read()])
+@pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()])
 def test_train_yaml_layouts_are_disjoint_from_dev_and_test(held_out, name):
     path = os.path.join(SOKO, name)
     text = open(path).read()
-    band = [int(x) for x in re.search(r"min_solution_steps:\s*\[(\d+),\s*(\d+)\]", text).groups()]
-    rooms = _rooms(_seeds(path), "train", band)
+    band = tuple(int(x) for x in re.search(r"min_solution_steps:\s*\[(\d+),\s*(\d+)\]", text).groups())
+    rooms = _rooms(tuple(_seeds(path)), "train", band)
     assert not rooms & held_out["dev"], name
     assert not rooms & held_out["test"], name
 

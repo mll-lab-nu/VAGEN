@@ -15,14 +15,10 @@ from vagen.envs.sokoban.utils.seeding import set_seed
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TRAIN_CONFIGS = (
-    ROOT / "examples/train/sokoban/train_sokoban_vision.yaml",
-    ROOT / "examples/train/sokoban/train_sokoban_vision_sr.yaml",
-)
-VAL_CONFIGS = (
-    ROOT / "examples/train/sokoban/test_sokoban_vision.yaml",
-    ROOT / "examples/train/sokoban/test_sokoban_vision_sr.yaml",
-)
+SOKOBAN = ROOT / "examples/train/sokoban"
+TRAIN_CONFIGS = sorted(SOKOBAN.glob("train_sokoban_*.yaml"))
+VAL_CONFIGS = sorted(SOKOBAN.glob("test_sokoban_*.yaml"))
+DEV_CONFIGS = sorted(SOKOBAN.glob("dev_sokoban_*.yaml"))
 
 
 def _spec(path):
@@ -71,9 +67,16 @@ def test_integral_float_partition_values_are_accepted():
 
 
 def test_train_and_validation_configs_use_complementary_map_partitions():
+    assert len(TRAIN_CONFIGS) == len(VAL_CONFIGS) == len(DEV_CONFIGS) > 2
     for path in TRAIN_CONFIGS:
         config = _spec(path)["config"]
-        assert config["map_partition"] == "train"
+        assert config["map_partition"] == "train", path
+        assert config["map_partition_modulus"] == 4
+        assert config["map_partition_eval_bucket"] == 0
+
+    for path in DEV_CONFIGS:
+        config = _spec(path)["config"]
+        assert config["map_partition"] == "eval", path
         assert config["map_partition_modulus"] == 4
         assert config["map_partition_eval_bucket"] == 0
 
@@ -81,13 +84,13 @@ def test_train_and_validation_configs_use_complementary_map_partitions():
     for path in VAL_CONFIGS:
         spec = _spec(path)
         config = spec["config"]
-        assert config["map_partition"] == "eval"
+        assert config["map_partition"] == "eval", path
         assert config["map_partition_modulus"] == 4
         assert config["map_partition_eval_bucket"] == 0
         assert len(spec["seed_list"]) == spec["n_envs"] == 256
         validation_seeds.append(spec["seed_list"])
 
-    assert validation_seeds[0] == validation_seeds[1]
+    assert all(seeds == validation_seeds[0] for seeds in validation_seeds)
     assert len(set(validation_seeds[0])) == 256
     assert set(validation_seeds[0]).isdisjoint(range(1, 10001))
 

@@ -53,3 +53,6 @@ envs:
       # the episode, matching what the two state rewards pay together.
       format_reward: 0.02
       min_solution_steps: [1,5]
+      map_partition: train
+      map_partition_modulus: 4
+      map_partition_eval_bucket: 0

@@ -24,3 +24,6 @@ envs:
       # to train reward at all. tests/test_train_and_val_agree_on_rewards.py pins the two.
       format_reward: 0.02
       min_solution_steps: [1,5]
+      map_partition: eval
+      map_partition_modulus: 4
+      map_partition_eval_bucket: 0
