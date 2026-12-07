@@ -10,13 +10,13 @@
 #        source "$(dirname "$0")/../../../scripts/start_judge.sh"
 #   2. change +data.env_overrides.state_reward.scorer=exact to =judge
 #      and add ++data.env_overrides.state_reward.judge_base_url="${JUDGE_URL}/v1"
-#   3. lower rollout.gpu_memory_utilization=0.6 below to 0.5 so the judge (TP4, ~14 GB)
+#   3. add actor_rollout_ref.rollout.gpu_memory_utilization=0.5 (default 0.6) so the judge (TP4, ~14 GB)
 #      and the actor update fit on the same GPUs
 #
 #   bash examples/train/frozenlake/train_bi_level_gae_sr_qwen25vl3b.sh [hydra overrides...]
 #
-# Every value below is passed explicitly; appended overrides win. Shared defaults that
-# are not listed here live in vagen/configs/vagen_multiturn.yaml.
+# Appended overrides win. Everything not set here (rollout engine, checkpointing, save/test
+# cadence, ...) comes from vagen/configs/vagen_multiturn.yaml.
 
 set -xeuo pipefail
 # sglang's VLM embedding cache can serve stale image embeddings after a weight sync.
@@ -34,7 +34,6 @@ python3 -m vagen.training.main \
     data.train_files=examples/train/frozenlake/train_frozenlake_vision_sr.yaml \
     data.val_files="[examples/train/frozenlake/test_frozenlake_vision_sr.yaml,examples/train/frozenlake/dev_frozenlake_vision_sr.yaml]" \
     actor_rollout_ref.model.path="${MODEL}" \
-    critic.model.path="${MODEL}" \
     critic.enable=True \
     algorithm.adv_estimator=bi_level_gae \
     algorithm.gamma=1.0 \
@@ -49,27 +48,11 @@ python3 -m vagen.training.main \
     data.max_response_length=4000 \
     actor_rollout_ref.actor.ppo_mini_batch_size=32 \
     actor_rollout_ref.rollout.n=1 \
-    actor_rollout_ref.rollout.name=sglang \
-    actor_rollout_ref.rollout.full_determinism=True \
-    actor_rollout_ref.rollout.skip_tokenizer_init=False \
     +actor_rollout_ref.rollout.engine_kwargs.sglang.attention_backend=flashinfer \
-    actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
-    actor_rollout_ref.rollout.gpu_memory_utilization=0.6 \
-    actor_rollout_ref.rollout.max_num_batched_tokens=10000 \
-    actor_rollout_ref.rollout.enforce_eager=True \
-    actor_rollout_ref.rollout.enable_chunked_prefill=True \
-    actor_rollout_ref.actor.fsdp_config.full_determinism=True \
-    actor_rollout_ref.ref.fsdp_config.full_determinism=True \
-    critic.fsdp.full_determinism=True \
     trainer.n_gpus_per_node="${NGPUS_PER_NODE}" \
-    trainer.nnodes=1 \
-    trainer.critic_warmup=0 \
-    trainer.save_freq=100 \
-    trainer.test_freq=20 \
     trainer.total_training_steps=401 \
     trainer.project_name="${PROJECT_NAME}" \
     trainer.experiment_name="${EXPERIMENT_NAME}" \
-    actor_rollout_ref.actor.checkpoint.save_contents="['model','hf_model','optimizer','extra']" \
     actor_rollout_ref.actor.clip_ratio_high=0.28 \
     ++trainer.best_actor_data_source=frozenlake_dev \
     +trainer.best_actor_metric=traj_success \

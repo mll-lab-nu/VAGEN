@@ -16,6 +16,9 @@ envs:
     config:
       render_mode: text
       min_solution_steps: [1,5]
+      map_partition: eval
+      map_partition_modulus: 4
+      map_partition_eval_bucket: 0
       prompt_format: wm_think
       # 0.02 a turn, not the 0.1 default: at max_turns=5 the default pays 0.5 for
       # formatting alone, half of what solving the level is worth. Every other

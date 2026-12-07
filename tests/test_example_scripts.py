@@ -359,6 +359,16 @@ def test_one_seed_drives_every_component(script):
 
 
 @pytest.mark.parametrize("script", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
+def test_global_knobs_reach_every_component(script):
+    """`full_determinism=False` (required with trainer.use_v1) and the actor model path must
+    reach every component, so no script pins a component's own copy."""
+    cfg = effective(script)
+    flags = {k: v for k, v in cfg.items() if k.endswith(".full_determinism")}
+    assert flags and all(v == "${full_determinism}" for v in flags.values()), flags
+    assert cfg["critic.model.path"] == "${actor_rollout_ref.model.path}"
+
+
+@pytest.mark.parametrize("script", TRAIN_SCRIPTS, ids=lambda p: "/".join(p.split("/")[-2:]))
 def test_scripts_turn_off_the_sglang_vlm_cache(script):
     """sglang's VLM cache serves stale image embeddings after a weight sync, so every
     script exports SGLANG_VLM_CACHE_SIZE_MB=0 for the training process."""

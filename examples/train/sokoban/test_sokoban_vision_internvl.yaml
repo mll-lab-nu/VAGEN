@@ -4,7 +4,7 @@ envs:
   - name: Sokoban
     n_envs: 256
     data_source: sokoban_test
-    seed: [10001,10256,1]
+    seed_list: seeds.yaml:test
     max_turns: 5
     # Match the training response and reasoning budgets.
     response_length_per_turn: 1024
@@ -17,3 +17,6 @@ envs:
       strict_format: true
       format_reward: 0.02
       min_solution_steps: [1,5]
+      map_partition: eval
+      map_partition_modulus: 4
+      map_partition_eval_bucket: 0

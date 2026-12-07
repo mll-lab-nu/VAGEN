@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
 import hashlib
 import io
@@ -77,6 +78,8 @@ def test_dev_seeds():
 def test_train_dev_test_seeds_are_disjoint_in_every_train_yaml():
     dev, test = set(_seeds(DEV)), set(_seeds(TEST))
     assert not dev & test
+    for path in glob.glob(os.path.join(SOKO, "dev_sokoban_*.yaml")):
+        assert not set(_seeds(path)) & test, path
     assert min(dev) >= 40001 and min(test) >= 10001
     assert _seeds(TRAIN) == list(range(1, 10001))
     for path in _train_yamls():
@@ -102,27 +105,26 @@ def _room(args):
     return hashlib.sha256(f.tobytes() + s.tobytes()).hexdigest()
 
 
+@functools.lru_cache(maxsize=None)
 def _rooms(seeds, partition, band=(1, 5)):
     with Pool(min(32, os.cpu_count() or 4)) as pool:
-        return set(pool.map(_room, [(s, partition, list(band)) for s in seeds], chunksize=32))
+        return frozenset(pool.map(_room, [(s, partition, list(band)) for s in seeds], chunksize=32))
 
 
 @pytest.fixture(scope="module")
 def held_out():
-    return dict(dev=_rooms(_seeds(DEV), "eval"), test=_rooms(_seeds(TEST), "eval"))
+    return dict(dev=_rooms(tuple(_seeds(DEV)), "eval"), test=_rooms(tuple(_seeds(TEST)), "eval"))
 
 
 # dev is a plain consecutive seed range and may repeat test layouts (measured: 91 of its
 # 329 distinct rooms); it is only used to pick a checkpoint. Train must stay disjoint.
 
 
-@pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()
-                                  if "map_partition: train" in open(p).read()])
+@pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()])
 def test_train_yaml_layouts_are_disjoint_from_dev_and_test(held_out, name):
     path = os.path.join(SOKO, name)
-    text = open(path).read()
-    band = [int(x) for x in re.search(r"min_solution_steps:\s*\[(\d+),\s*(\d+)\]", text).groups()]
-    rooms = _rooms(_seeds(path), "train", band)
+    config = _spec(path)["config"]
+    rooms = _rooms(tuple(_seeds(path)), config["map_partition"], tuple(config["min_solution_steps"]))
     assert not rooms & held_out["dev"], name
     assert not rooms & held_out["test"], name
 
