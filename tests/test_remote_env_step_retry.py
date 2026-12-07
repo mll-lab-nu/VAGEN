@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from vagen.envs._common.remote.multipart_codec import decode_multipart, encode_multipart
-from vagen.envs.remote.remote_env import GymImageEnvClient, StepOutcomeUnknown
+from vagen.envs.remote.remote_env import GymImageEnvClient, SessionLostError, StepOutcomeUnknown
 
 
 def _client(first_failure):
@@ -32,6 +32,8 @@ def _client(first_failure):
             raise httpx.ReadTimeout("timed out", request=request)
         if first and first_failure == "server_error":
             return httpx.Response(500)
+        if first and first_failure == "not_found":
+            return httpx.Response(404)
         boundary, body = encode_multipart({"obs": "ok", "reward": 0.0, "done": False, "info": {}})
         return httpx.Response(
             200, content=body, headers={"content-type": f'multipart/mixed; boundary="{boundary}"'}
@@ -57,6 +59,12 @@ def test_a_step_that_never_ran_is_retried(failure):
     obs, *_ = asyncio.run(env.step("Right"))
     assert obs["obs_str"] == "ok"
     assert applied == ["step"]
+
+
+def test_a_lost_session_is_still_reported_as_such():
+    env, _ = _client("not_found")
+    with pytest.raises(SessionLostError):
+        asyncio.run(env.step("Right"))
 
 
 def test_an_idempotent_call_is_still_retried():
