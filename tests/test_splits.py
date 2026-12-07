@@ -78,6 +78,8 @@ def test_dev_seeds():
 def test_train_dev_test_seeds_are_disjoint_in_every_train_yaml():
     dev, test = set(_seeds(DEV)), set(_seeds(TEST))
     assert not dev & test
+    for path in glob.glob(os.path.join(SOKO, "dev_sokoban_*.yaml")):
+        assert not set(_seeds(path)) & test, path
     assert min(dev) >= 40001 and min(test) >= 10001
     assert _seeds(TRAIN) == list(range(1, 10001))
     for path in _train_yamls():
@@ -121,9 +123,8 @@ def held_out():
 @pytest.mark.parametrize("name", [os.path.basename(p) for p in _train_yamls()])
 def test_train_yaml_layouts_are_disjoint_from_dev_and_test(held_out, name):
     path = os.path.join(SOKO, name)
-    text = open(path).read()
-    band = tuple(int(x) for x in re.search(r"min_solution_steps:\s*\[(\d+),\s*(\d+)\]", text).groups())
-    rooms = _rooms(tuple(_seeds(path)), "train", band)
+    config = _spec(path)["config"]
+    rooms = _rooms(tuple(_seeds(path)), config["map_partition"], tuple(config["min_solution_steps"]))
     assert not rooms & held_out["dev"], name
     assert not rooms & held_out["test"], name
 
