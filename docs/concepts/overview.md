@@ -7,22 +7,7 @@ assign credit across turns.
 
 ## Dataflow
 
-```mermaid
-flowchart TD
-    Y["Dataset YAML<br/>envs[]: name, seed, max_turns, config"] --> DS["AgenticDataset<br/>one row per seeded env instance"]
-    DS --> ENV
-    subgraph ENV["Environment (build_env)"]
-        direction LR
-        E[GymImageEnv] --> SR["StateRewardWrapper<br/>(if state_reward enabled)"] --> TL["TurnLimit(max_turns)"]
-    end
-    ENV <--> H["Harness.run_episode<br/>concat / no_concat / compact"]
-    H <--> C["Client + model adapter"]
-    C <--> RE["verl agent loop<br/>SGLang / vLLM server"]
-    C --> ROWS["Rows: tokens, response mask,<br/>per-token rewards"]
-    ROWS --> ADV["Advantage estimator<br/>algorithm.adv_estimator"]
-    ADV --> PPO["PPO update<br/>actor (+ critic)"]
-    PPO -. weight sync .-> RE
-```
+![VAGEN dataflow from dataset YAML through environment, harness and rollout engine to the PPO update](../assets/dataflow.svg)
 
 1. **Dataset.** `AgenticDataset` expands each `envs[]` entry of `data.train_files` /
    `data.val_files` into seeded rows. See [Dataset YAML](../reference/dataset.md).
