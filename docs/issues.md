@@ -21,9 +21,9 @@ channel. For Sokoban, select `wm_think`: it accepts either an explicit
 only `</think>`, then requires the canonical WM suffix. The historical `free_wm` value is
 accepted as a compatibility alias but is no longer the documented name.
 
-Each section appears once and may not contain another section's tag; a duplicated or
-nested section is malformed. Text inside `<think>` is free reasoning: a draft answer or
-prediction there is never executed or scored.
+Each structured section appears once and may not contain another section's tag; a
+duplicated or nested section is malformed. Text inside a closed `<think>...</think>` is free
+reasoning: a draft answer or prediction there is never executed or scored.
 
 Malformed output can be mined for an action so a rollout can continue when
 `strict_format: false`, but it always has `format_correct: false` and receives neither

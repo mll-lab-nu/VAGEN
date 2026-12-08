@@ -141,8 +141,8 @@ trainer:
       # training-only; validation always waits for every requested episode.
       max_inflight_steps: 2
   val_before_train: True
-  # Runs stop at total_training_steps. verl also stops after total_epochs epochs of the seed
-  # list, so keep this high enough never to bind.
+  # Runs stop at total_training_steps. verl also stops after total_epochs passes over the seed
+  # list (n_envs / train_batch_size steps each), so keep this high enough never to bind.
   total_epochs: 100000
   # Never null: verl would derive len(dataloader) * total_epochs as the LR-schedule horizon.
   total_training_steps: 401

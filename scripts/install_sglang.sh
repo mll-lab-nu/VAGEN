@@ -16,7 +16,8 @@ PINS=(
     sglang==0.5.13 sglang-kernel==0.4.3 "flashinfer-python[cu13]==0.6.12" flashinfer-cubin==0.6.12
     "torch-memory-saver>=0.0.9.post1"
     "fla-core[cuda]==0.5.2" flash-linear-attention==0.5.2
-    transformers==5.8.1 tokenizers==0.22.2 accelerate==1.14.0 peft==0.19.1 mistral-common==1.11.7
+    transformers==5.8.1 tokenizers==0.22.2 accelerate==1.14.0 peft==0.19.1
+    mistral-common==1.11.7  # SGLang model processors, including native-thinking VLMs
     safetensors==0.8.0 sentencepiece==0.2.1 qwen-vl-utils==0.0.14 datasets==5.0.0
     ray==2.55.1 tensordict==0.10.0 torchdata==0.11.0 numpy==2.2.6 pyarrow==24.0.0
     hydra-core==1.3.3 omegaconf==2.3.1 wandb==0.27.2 tensorboard==2.21.0 tyro==1.0.16
