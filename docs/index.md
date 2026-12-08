@@ -7,17 +7,6 @@ LLM judge or an exact parser. Training and evaluation run the same episode loop.
 built on the [verl](https://github.com/volcengine/verl) 0.9 agent loop; the
 [Overview](concepts/overview.md) explains the architecture.
 
-```mermaid
-flowchart LR
-    D[Dataset YAML] --> E[Environment]
-    E <--> H[Harness<br/>concat / no_concat / compact]
-    H <--> R[Rollout engine<br/>SGLang / vLLM]
-    H --> T[Token rewards]
-    T --> A[Advantage estimator]
-    A --> P[PPO update]
-    P -. weight sync .-> R
-```
-
 <div class="grid cards" markdown>
 
 -   **[Quickstart](get-started/quickstart.md)**: install VAGEN, train Qwen2.5-VL-3B on Sokoban, and evaluate the checkpoint.

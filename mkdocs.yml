@@ -10,6 +10,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  font: false   # system fonts; no request to Google Fonts
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -85,11 +86,7 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
-  - pymdownx.superfences:
-      custom_fences:
-        - name: mermaid
-          class: mermaid
-          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.superfences
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.emoji:
@@ -98,3 +95,13 @@ markdown_extensions:
 
 plugins:
   - search
+  - redirects:
+      redirect_maps:
+        quickstart.md: get-started/quickstart.md
+        configuration.md: reference/configuration.md
+        colocate-async.md: guides/async-training.md
+        evaluation.md: guides/evaluation.md
+        issues.md: reference/troubleshooting.md
+        custom-environment.md: customize/environment.md
+        custom-filter.md: customize/filter.md
+        custom-metric.md: customize/metric.md
