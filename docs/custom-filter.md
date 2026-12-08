@@ -12,8 +12,8 @@ actor/critic model work starts; selecting rows afterwards would train the wrong 
 
 | Filter | Description |
 |--------|-------------|
-| `reward_variance` | Keep top-k groups by reward variance |
-| `reward_variance_top_p` | Keep groups until cumulative variance reaches top-p |
+| `reward_variance` | Keep top-k groups by episode-reward variance |
+| `reward_variance_top_p` | Keep groups until cumulative episode-reward variance reaches top-p |
 
 ## Creating a Custom Filter
 

@@ -19,8 +19,8 @@ SEED=${SEED:-1}
 # ---- end user-adjustable ----
 
 python3 -m vagen.training.main \
-    data.train_files=examples/train/sokoban/train_sokoban_wm_think.yaml \
-    data.val_files="[examples/train/sokoban/test_sokoban_wm_think.yaml,examples/train/sokoban/dev_sokoban_wm_think.yaml]" \
+    data.train_files=examples/train/sokoban/train_sokoban_vision_wm_think.yaml \
+    data.val_files="[examples/train/sokoban/test_sokoban_vision_wm_think.yaml,examples/train/sokoban/dev_sokoban_vision_wm_think.yaml]" \
     ++trainer.best_actor_data_source=sokoban_dev \
     actor_rollout_ref.model.path="${MODEL}" \
     algorithm.adv_estimator=grpo \

@@ -130,8 +130,8 @@ trainer:
   critic_warmup: 0
   save_freq: 100
   test_freq: 20
-  # Compatibility default. Set true as the only required knob for colocate_async;
-  # the entrypoint derives TransferQueue, manager, and cache-offload settings.
+  # true selects colocate_async (also pass full_determinism=False); the entrypoint derives
+  # TransferQueue, manager, and cache-offload settings.
   use_v1: False
   v1:
     trainer_mode: colocate_async
@@ -141,34 +141,17 @@ trainer:
       # training-only; validation always waits for every requested episode.
       max_inflight_steps: 2
   val_before_train: True
-  # ★ A VAGEN run is bounded by trainer.total_training_steps, which every example script
-  # sets. But verl's fit loop is `for epoch in range(total_epochs)` -- steps only stop it
-  # early -- and verl's default total_epochs is 30. So the real limit is
-  #     min(total_training_steps, total_epochs * floor(n_envs / train_batch_size))
-  # and the second term binds whenever the seed list is small: spatial_gym (n_envs 50,
-  # batch 32) ran 1 step an epoch and stopped at 30 of its 401, never once reaching
-  # save_freq=100 -- 30 steps of training and no checkpoint to show for it. navigation
-  # stopped at 270. Set high enough that the step count is always what stops a run;
-  # there is no separate meaning to an epoch here, since the "dataset" is a seed list.
+  # Runs stop at total_training_steps. verl also stops after total_epochs passes over the seed
+  # list (n_envs / train_batch_size steps each), so keep this high enough never to bind.
   total_epochs: 100000
-  # ★ And therefore this must never be null. verl derives
-  #     total_training_steps = len(dataloader) * total_epochs
-  # when it is (ray_trainer.py:448), and feeds the result to the LR scheduler as its
-  # horizon -- so with the 100000 above, a launch that forgot the flag would compute
-  # millions of steps, never finish its warmup ramp, and never stop. Every shipped script
-  # sets it; this is the default for one that does not.
+  # Never null: verl would derive len(dataloader) * total_epochs as the LR-schedule horizon.
   total_training_steps: 401
-  replace_image_tokens_for_logging: True    # By default, we want to convert a sequence of image tokens with readable placeholders in logs
-  max_actor_ckpt_to_keep: 1                # Max number of actor checkpoints to keep (saves disk space)
-  max_critic_ckpt_to_keep: 1               # Max number of critic checkpoints to keep
-  # Validation samples logged to wandb each round, as input / output / score / frame.
-  # Aggregate metrics cannot tell a model that learned nothing from a rollout whose
-  # format was rejected every turn, and both have happened here; this is how you look.
+  replace_image_tokens_for_logging: True   # readable placeholders for image tokens in logs
+  max_actor_ckpt_to_keep: 1
+  max_critic_ckpt_to_keep: 1
+  # Validation samples logged to wandb each round (input / output / score / frame).
   log_val_generations: 32
-  # Which of them. "balanced" shows successes and failures side by side, in the ratio
-  # below: a log of failures alone has nothing to compare against, and one of successes
-  # alone hides what is going wrong. Others -- first, failures, successes, worst, best --
-  # are for looking at something specific while chasing it.
+  # balanced (successes and failures at val_log_success_ratio) | first | failures | successes | worst | best
   val_log_select: balanced
   val_log_success_ratio: 0.5
   # Keep a copy of the actor from the best-validating step, selected on the mean
@@ -177,25 +160,18 @@ trainer:
   #   ++trainer.best_actor_data_source=<src>  one source, or `dev` for every *_dev source;
   #                                           unset = every source except *_test
   #   ++trainer.best_actor_mode=min           default max; a tie never counts as better
-  # Not declared here; use `++` (the shipped scripts already set best_actor_data_source).
+  # Not declared here; use `++`. Scripts with a dev split set best_actor_data_source.
   # Reward includes the format bonus (0.10 of 1.20 at the shipped weights); traj_success
   # selects on solving.
   #
-  # ★ The actor only, in its own `best_actor/` directory, and it deliberately does not
-  # touch `latest_checkpointed_iteration.txt`: the periodic checkpoint exists to *resume*
-  # (critic + optimiser), this one exists to be *used*. Writing that file would make a
-  # resume rewind to whichever step validated best, which is not where training was.
-  # max_actor_ckpt_to_keep never prunes it, and a resumed run reads its score back from
-  # best_actor/best.json, so only a better step replaces it.
+  # Saved to best_actor/ (actor only). It never moves latest_checkpointed_iteration.txt, so
+  # resume still uses the periodic checkpoint; it is never pruned, and a resumed run reloads
+  # its score from best_actor/best.json.
   save_best_actor: True
   # Log val-*/<env>_test/... as test/<env>/... and val-*/<env>_dev/... as dev/<env>/...
   split_metric_names: True
-  # ★ There is no state_reward here, deliberately. Scoring the agent's <perception> and
-  # <prediction> is configured in the ENVIRONMENT's own block -- envs[].config.state_reward
-  # in the train/val yaml -- alongside the judge endpoint that answers for it. Whether an
-  # environment scores descriptions, what one turn pays for one, and which judge to ask are
-  # properties of that environment, not of the trainer; evaluation needs the same three
-  # answers and has no trainer to read them from. See docs/configuration.md.
+  # state_reward is per environment (envs[].config.state_reward in the train/val yaml), so
+  # evaluation reads the same settings; see docs/configuration.md.
 
   # Context policy: a name registered in vagen.harness.HARNESSES or an import path to any
   # BaseHarness subclass.
@@ -228,28 +204,24 @@ algorithm:
     kl_coef: 0.0
   gamma: 1.0
   lam: 1.0
-  # VAGEN's default, overriding verl's `gae` from ppo_trainer.yaml. verl's own estimators
-  # score one row at a time and open each with nextvalues=0, which is right when a row is
-  # an episode and wrong here -- under no_concat and compact a row is one turn or one
-  # compaction window, so `gae` would cut the trajectory at every row boundary and call
-  # each piece terminal. `default_gae` stitches the rows back into one trajectory first.
-  # Inheriting the name `gae` made that a silent difference rather than an error.
+  # Not verl's `gae`: under no_concat/compact an episode spans rows, and `gae` would treat
+  # each row as terminal. default_gae stitches the rows back into one trajectory first.
   adv_estimator: default_gae
 
 # ============================================================================
 # Data Filter Configuration
 # ============================================================================
 filter:
-  name: reward_variance_top_p   
+  name: reward_variance_top_p
   filter_kwargs:
-    top_p: 0.9                 
-  enable: False                 
+    top_p: 0.9
+  enable: False
 
 # ============================================================================
 # HuggingFace Hub Upload Configuration
 # ============================================================================
 huggingface_hub:
   hf_save_freq: null            # null = no auto-upload
-  repo_id: vagen-training       
+  repo_id: vagen-training
   private: false
   upload_contents: ['hf_model']            

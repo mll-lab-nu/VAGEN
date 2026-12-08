@@ -55,7 +55,7 @@ python3 -m vagen.training.main \
     trainer.experiment_name="${EXPERIMENT_NAME}" \
     actor_rollout_ref.actor.clip_ratio_high=0.28 \
     ++trainer.best_actor_data_source=sokoban_dev \
-    +trainer.best_actor_metric=traj_success \
+    ++trainer.best_actor_metric=traj_success \
     +data.env_overrides.state_reward.scorer=exact \
     +data.env_overrides.state_reward.score_base=0.432 \
     +data.env_overrides.state_reward.aggregation=episode_mean \
