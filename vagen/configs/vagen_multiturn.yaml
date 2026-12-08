@@ -171,7 +171,7 @@ trainer:
   # Log val-*/<env>_test/... as test/<env>/... and val-*/<env>_dev/... as dev/<env>/...
   split_metric_names: True
   # state_reward is per environment (envs[].config.state_reward in the train/val yaml), so
-  # evaluation reads the same settings; see docs/configuration.md.
+  # evaluation reads the same settings; see docs/guides/state-reward.md.
 
   # Context policy: a name registered in vagen.harness.HARNESSES or an import path to any
   # BaseHarness subclass.

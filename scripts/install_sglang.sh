@@ -72,7 +72,7 @@ step "Install VAGEN and verl"
 "${PIP[@]}" --no-deps -e "$ROOT"
 "${PIP[@]}" --no-deps -e "$ROOT/verl"
 "${PIP[@]}" codetiming dill pybind11 pylatexenc fire ninja cachetools \
-    gym-sokoban gymnasium "uvicorn<0.41"
+    gym-sokoban "gymnasium[toy-text]" "uvicorn<0.41"
 
 step "Verify imports and CUDA support"
 "$PYTHON_BIN" - <<'PY'
