@@ -2,8 +2,7 @@
 # sokoban | default_gae | GLM-4.6V-Flash
 #
 # GLM-4.6V is prompted for canonical free-think; native boxed actions still execute but
-# are marked malformed and get no format reward. compact_budget 1400: a five-turn episode
-# is ~1138 tokens, so this fits two turns and still compacts long episodes.
+# are marked malformed and get no format reward. compact_budget applies only with HARNESS=compact.
 #
 #   bash examples/train/sokoban/train_default_gae_glm46v_flash.sh [hydra overrides...]
 #

@@ -10,7 +10,7 @@ Three are registered in `vagen/training/metrics/episode/`:
 |---|---|
 | `episode_score` | the episode-level reward. Under `no_concat` and `compact` a row is one turn, so the per-row mean reads as `episode_reward / rows_per_episode` — measured 17x low. This is what `critic/score/mean` points at. |
 | `episode_turns` | environment steps per episode |
-| `reward_variance` | variance of reward within a group |
+| `reward_variance` | variance of episode reward within a group |
 
 Two of them return `dict[str, float]` rather than a single float; `collect_registry_metrics`
 (`vagen/training/trainer/logic.py`) supports both. The registry calls `fn(data)` with no extra

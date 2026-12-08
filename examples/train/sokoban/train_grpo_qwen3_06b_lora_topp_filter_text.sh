@@ -4,7 +4,7 @@
 # No KL term: under LoRA the reference is the actor with the adapter off, and this
 # trainer path registers no RefPolicy worker for it (KeyError before step 0).
 #
-#   bash examples/train/sokoban/train_grpo_qwen3_06b_lora_topo_filter_text.sh [hydra overrides...]
+#   bash examples/train/sokoban/train_grpo_qwen3_06b_lora_topp_filter_text.sh [hydra overrides...]
 #
 # Appended overrides win. Everything not set here (rollout engine, checkpointing, save/test
 # cadence, ...) comes from vagen/configs/vagen_multiturn.yaml.

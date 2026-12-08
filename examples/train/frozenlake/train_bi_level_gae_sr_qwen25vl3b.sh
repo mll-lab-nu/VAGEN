@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # frozenlake | bi_level_gae | concat | Qwen2.5-VL-3B + state reward
 #
-# Same recipe as examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh.
+# Same recipe as examples/train/sokoban/train_bi_level_gae_sr_qwen25vl3b.sh, minus prompt_examples.
 # State reward is scored exactly against the true map, so no judge is started.
 #
 # To score with an LLM judge instead (scripts/launch_judge.sh, Qwen3-4B on :8123):
@@ -55,7 +55,7 @@ python3 -m vagen.training.main \
     trainer.experiment_name="${EXPERIMENT_NAME}" \
     actor_rollout_ref.actor.clip_ratio_high=0.28 \
     ++trainer.best_actor_data_source=frozenlake_dev \
-    +trainer.best_actor_metric=traj_success \
+    ++trainer.best_actor_metric=traj_success \
     +data.env_overrides.state_reward.scorer=exact \
     +data.env_overrides.state_reward.score_base=0.432 \
     +data.env_overrides.state_reward.aggregation=episode_mean \

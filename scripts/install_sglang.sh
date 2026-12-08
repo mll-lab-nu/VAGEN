@@ -7,8 +7,24 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-LOCK="$ROOT/requirements/locks/sglang-cu130.txt"
-POST_LOCK="$ROOT/requirements/locks/sglang-cu130-post.txt"
+
+# Pinned runtime. torch/transformers/flashinfer are what SGLang 0.5.13 pins (flashinfer's
+# python and cubin packages must match). fla + causal-conv1d are Qwen3.5's fast
+# linear-attention kernels; without them training falls back to slow reference kernels.
+PINS=(
+    torch==2.11.0 torchvision==0.26.0 torchaudio==2.11.0 torchao==0.17.0
+    sglang==0.5.13 sglang-kernel==0.4.3 "flashinfer-python[cu13]==0.6.12" flashinfer-cubin==0.6.12
+    "torch-memory-saver>=0.0.9.post1"
+    "fla-core[cuda]==0.5.2" flash-linear-attention==0.5.2
+    transformers==5.8.1 tokenizers==0.22.2 accelerate==1.14.0 peft==0.19.1 mistral-common==1.11.7
+    safetensors==0.8.0 sentencepiece==0.2.1 qwen-vl-utils==0.0.14 datasets==5.0.0
+    ray==2.55.1 tensordict==0.10.0 torchdata==0.11.0 numpy==2.2.6 pyarrow==24.0.0
+    hydra-core==1.3.3 omegaconf==2.3.1 wandb==0.27.2 tensorboard==2.21.0 tyro==1.0.16
+    TransferQueue==0.1.9
+)
+# Second pass, --no-deps --no-build-isolation: trl 0.9.6 (verl's critic value head) declares a
+# stale numpy<2 that contradicts verl, and causal-conv1d builds against the installed torch.
+POST_PINS=(trl==0.9.6 causal-conv1d==1.7.0)
 PYTHON_BIN=${PYTHON_BIN:-python3}
 PIP=("$PYTHON_BIN" -m pip install --no-cache-dir --timeout 180 --retries 10)
 
@@ -20,7 +36,6 @@ command -v "$PYTHON_BIN" >/dev/null || die "$PYTHON_BIN is not on PATH"
 import sys
 raise SystemExit(sys.version_info[:2] != (3, 12))
 PY
-[[ -f "$LOCK" && -f "$POST_LOCK" ]] || die "SGLang lock files are missing"
 
 step "Prepare the verl submodule"
 if [[ ! -f "$ROOT/verl/verl/trainer/config/ppo_trainer.yaml" ]]; then
@@ -30,7 +45,7 @@ fi
     || die "verl is empty; run: git submodule update --init -- verl"
 
 step "Install the pinned runtime"
-"${PIP[@]}" -r "$LOCK" || die "failed to install $LOCK"
+"${PIP[@]}" "${PINS[@]}" || die "failed to install the pinned runtime"
 
 # causal-conv1d may fall back from its GitHub wheel to a local build. Point that
 # build at the system CUDA toolkit and reuse this environment's Torch.
@@ -49,8 +64,8 @@ fi
 export MAX_JOBS=${MAX_JOBS:-16}
 
 step "Install compiled and compatibility packages"
-"${PIP[@]}" --no-build-isolation --no-deps -r "$POST_LOCK" \
-    || die "failed to install $POST_LOCK (set CUDA_HOME to a toolkit with nvcc if causal-conv1d built from source)"
+"${PIP[@]}" --no-build-isolation --no-deps "${POST_PINS[@]}" \
+    || die "failed to install ${POST_PINS[*]} (set CUDA_HOME to a toolkit with nvcc if causal-conv1d built from source)"
 
 step "Install VAGEN and verl"
 "${PIP[@]}" --no-deps -e "$ROOT"
