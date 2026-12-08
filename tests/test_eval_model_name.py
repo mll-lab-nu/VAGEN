@@ -27,12 +27,10 @@ def _model_name(path: str) -> str:
 
 
 @pytest.mark.parametrize("path,expected", [
-    # What trainer.default_local_dir produces, and what docs/evaluation.md points at.
+    # What trainer.default_local_dir produces, and what docs/guides/evaluation.md points at.
     ("exps/p/sokoban_default_gae/verl_checkpoints/global_step_200/actor/huggingface",
      "sokoban_default_gae-global_step_200"),
-    # ★ The best-validating actor. docs/evaluation.md names this directory too, and it has
-    # no step number -- so matching only `global_step_` sent every run's best actor to the
-    # same `huggingface` dump directory.
+    # The best-validating actor has no step number; it still needs a distinct dump dir.
     ("exps/p/sokoban_default_gae/verl_checkpoints/best_actor/actor/huggingface",
      "sokoban_default_gae-best_actor"),
     # verl's own default layout: checkpoints/<project>/<exp>/<step>/..., no `verl_` prefix

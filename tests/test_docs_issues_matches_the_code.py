@@ -8,7 +8,7 @@ import re
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_DOC = os.path.join(_ROOT, "docs/issues.md")
+_DOC = os.path.join(_ROOT, "docs/reference/environments.md")
 
 #: env -> (config dataclass module path, attribute holding the default)
 ENVS = {
@@ -23,7 +23,7 @@ ENVS = {
 
 
 def _documented_table():
-    """The `| env | formats | default |` table in section 4, as {env: (formats, default)}."""
+    """The `| env | formats | default |` table, as {env: (formats, default)}."""
     rows = {}
     for line in open(_DOC, encoding="utf-8"):
         m = re.match(r"^\|\s*([a-z_]+)\s*\|\s*(.+?)\s*\|\s*`([a-z_]+)`\s*\|\s*$", line)
@@ -48,11 +48,11 @@ def _config_default(module_path: str) -> str:
 
 def test_the_table_covers_every_environment_that_has_a_prompt_format():
     documented = _documented_table()
-    assert documented, "the prompt_format table in docs/issues.md was not found or moved"
+    assert documented, "the prompt_format table in docs/reference/environments.md was not found or moved"
     missing = set(ENVS) - set(documented)
     assert not missing, (
         f"{sorted(missing)} take a prompt_format but are absent from the table in "
-        f"docs/issues.md, so nothing tells a reader whether their default is reachable "
+        f"docs/reference/environments.md, so nothing tells a reader whether their default is reachable "
         f"on a model that reserves <think>")
 
 
@@ -62,7 +62,7 @@ def test_the_documented_default_is_the_dataclass_default(env, modules):
     documented = _documented_table()
     assert env in documented, env
     assert documented[env][1] == _config_default(module_path), (
-        f"docs/issues.md says {env} defaults to {documented[env][1]!r}, the config "
+        f"docs/reference/environments.md says {env} defaults to {documented[env][1]!r}, the config "
         f"dataclass says {_config_default(module_path)!r}")
 
 
@@ -75,28 +75,20 @@ def test_the_documented_formats_are_the_ones_the_env_implements(env):
     documented = _documented_table()[env][0]
     implemented = set(importlib.import_module(parser_module).PROMPT_FORMATS)
     assert documented == implemented, (
-        f"docs/issues.md lists {sorted(documented)} for {env}; the code implements "
+        f"docs/reference/environments.md lists {sorted(documented)} for {env}; the code implements "
         f"{sorted(implemented)}")
 
 
 def test_every_yaml_block_in_the_docs_is_valid_yaml():
-    """★ A ```yaml block is something a reader pastes into a config.
-
-    `docs/configuration.md` and the README both shipped blocks that listed two values for
-    one key to show the alternatives -- `harness: mine` / `harness: pkg:Class` under one
-    `trainer:`. PyYAML silently keeps the last; OmegaConf, which is what actually loads
-    these files, raises `ConstructorError: found duplicate key`. So the block was neither
-    readable as documentation nor usable as config, and nothing said so.
-
-    Blocks that show alternatives rather than a config now use ```text.
-    """
+    """A ```yaml block is something a reader pastes into a config, so OmegaConf must load it
+    (it rejects duplicate keys). Blocks that show alternatives use ```text."""
     import glob
     import re
 
     from omegaconf import OmegaConf
 
     files = ([os.path.join(_ROOT, "README.md")]
-             + sorted(glob.glob(os.path.join(_ROOT, "docs/*.md")))
+             + sorted(glob.glob(os.path.join(_ROOT, "docs/**/*.md"), recursive=True))
              + sorted(glob.glob(os.path.join(_ROOT, "vagen/**/README.md"), recursive=True)))
     bad = []
     for path in files:

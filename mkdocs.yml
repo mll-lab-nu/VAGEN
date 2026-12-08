@@ -1,26 +1,45 @@
 site_name: VAGEN
-site_description: Training VLM Agents with Multi-Turn Reinforcement Learning
+site_description: Multi-turn reinforcement learning for vision-language agents
 site_url: https://vagen.readthedocs.io/
 docs_dir: docs
-
-# A broken link or a page missing from the nav fails the build.
 strict: true
 
 repo_name: mll-lab-nu/VAGEN
 repo_url: https://github.com/mll-lab-nu/VAGEN
+edit_uri: edit/main/docs/
 
 theme:
   name: material
   palette:
-    primary: indigo
-    accent: indigo
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
   features:
+    - navigation.instant
+    - navigation.tracking
     - navigation.tabs
     - navigation.sections
+    - navigation.path
     - navigation.top
-    - toc.integrate
+    - navigation.footer
+    - toc.follow
     - search.suggest
+    - search.highlight
     - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
 
 extra:
   social:
@@ -29,28 +48,53 @@ extra:
 
 nav:
   - Home: index.md
-  - Quick Start: quickstart.md
-  - Configuration: configuration.md
-  - Colocate Async: colocate-async.md
-  - Evaluation: evaluation.md
-  - Known Issues: issues.md
-  - Customization:
-    - Environment: custom-environment.md
-    - Filter: custom-filter.md
-    - Metric: custom-metric.md
+  - Get Started:
+      - Installation: get-started/installation.md
+      - Quickstart: get-started/quickstart.md
+  - Concepts:
+      - Overview: concepts/overview.md
+      - Context Policies: concepts/context-policies.md
+      - Advantage Estimators: concepts/advantage-estimators.md
+  - Guides:
+      - Training: guides/training.md
+      - State Reward: guides/state-reward.md
+      - Models: guides/models.md
+      - Evaluation: guides/evaluation.md
+      - Async Training: guides/async-training.md
+  - Customize:
+      - Environment: customize/environment.md
+      - Harness: customize/harness.md
+      - Filter: customize/filter.md
+      - Metric: customize/metric.md
+  - Reference:
+      - Configuration: reference/configuration.md
+      - Dataset YAML: reference/dataset.md
+      - Environments: reference/environments.md
+      - Troubleshooting: reference/troubleshooting.md
 
 markdown_extensions:
-  - pymdownx.highlight:
-      anchor_linenums: true
-  - pymdownx.superfences
-  - pymdownx.tabbed:
-      alternate_style: true
   - admonition
-  - pymdownx.details
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
   - toc:
       permalink: true
-  - attr_list
-  - md_in_html
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 plugins:
   - search

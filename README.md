@@ -71,14 +71,14 @@
 
 **[2025/09]** VAGEN is accepted at NeurIPS 2025.
 
-**[2025/04]** Modular environments and services: see [Creating Environments](./docs/custom-environment.md) and [Creating Services](./vagen/envs/_common/remote/README.md) (environments hosted in a separate process).
+**[2025/04]** Modular environments and services: see [Creating Environments](./docs/customize/environment.md) and [Creating Services](./vagen/envs/_common/remote/README.md) (environments hosted in a separate process).
 
 **[2025/03]** Released VAGEN.
 
 ## Installation
 
-Requires Python 3.12 and a CUDA 13 driver. See [Quick Start](docs/quickstart.md) for GPU
-sizing and a manual install.
+Requires Python 3.12 and a CUDA 13 driver. See [Installation](docs/get-started/installation.md) for GPU
+sizing and engine options.
 
 ```bash
 conda create -n vagen python=3.12 -y
@@ -110,7 +110,7 @@ Environments (`vagen/configs/env_registry.yaml`): `Sokoban`, `FrozenLake`, `Spat
 All environments expect
 `<perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>`,
 or the compact `<think>...</think><answer>...</answer>`; see
-[Configuration](docs/configuration.md#prompt_format).
+[Environments](docs/reference/environments.md).
 
 
 ## Quick Start
@@ -154,10 +154,10 @@ bash examples/train/sokoban/train_default_gae_internvl35_2b.sh \
   trainer.val_only=true trainer.save_freq=-1 trainer.test_freq=-1
 ```
 
-See [Configuration](docs/configuration.md) for harnesses, estimators, model flags, and
+See [Configuration](docs/reference/configuration.md) for harnesses, estimators, model flags, and
 state rewards. Training uses verl's V0 trainer by default; append
 `trainer.use_v1=true full_determinism=False` for V1 `colocate_async`
-([Colocated asynchronous training](docs/colocate-async.md)).
+([Colocated asynchronous training](docs/guides/async-training.md)).
 
 ### Evaluation
 
@@ -203,7 +203,7 @@ environment's own reward spec stays in that environment's directory.
 4. Copy a training script such as
    [`train_default_gae_qwen25vl3b.sh`](examples/train/sokoban/train_default_gae_qwen25vl3b.sh).
 
-Details: [Custom Environment](docs/custom-environment.md).
+Details: [Custom Environment](docs/customize/environment.md).
 
 ## Custom Advantage Estimator
 
@@ -279,9 +279,9 @@ fails with `unknown harness 'mine'`. Use the import path; VAGEN imports it for y
 
 See the [Documentation](https://vagen.readthedocs.io/) for more customization options:
 
-- [Custom Filter](https://vagen.readthedocs.io/en/latest/custom-filter/) — Trajectory filtering (e.g., Reward Variance (RV) filter in [RAGEN](https://github.com/RAGEN-AI/RAGEN))
-- [Custom Metric](https://vagen.readthedocs.io/en/latest/custom-metric/) — Add W&B logging metrics
-- [Configuration](https://vagen.readthedocs.io/en/latest/configuration/) — Training configuration reference
+- [Custom Filter](https://vagen.readthedocs.io/en/latest/customize/filter/) — Trajectory filtering (e.g., Reward Variance (RV) filter in [RAGEN](https://github.com/RAGEN-AI/RAGEN))
+- [Custom Metric](https://vagen.readthedocs.io/en/latest/customize/metric/) — Add W&B logging metrics
+- [Configuration](https://vagen.readthedocs.io/en/latest/reference/configuration/) — Training configuration reference
 
 ## Useful Configs
 Training defaults are in `vagen/configs/vagen_multiturn.yaml`.
@@ -331,7 +331,7 @@ filter:
 
 
 ## Known Issues & Fixes
-See [docs/issues.md](docs/issues.md)
+See [Troubleshooting](docs/reference/troubleshooting.md)
 
 ## Citation
 
