@@ -22,4 +22,4 @@ A lightweight reimplementation built on [VERL](https://github.com/volcengine/ver
 - [Paper (arXiv)](https://arxiv.org/abs/2510.16907)
 - [Project Website](https://vagen-ai.github.io/)
 - [GitHub Repository](https://github.com/mll-lab-nu/VAGEN)
-- [VAGEN-Legacy Branch](https://github.com/mll-lab-nu/VAGEN/tree/vagen-legacy)
+- [VAGEN-Legacy code](https://github.com/mll-lab-nu/VAGEN/tree/refs/tags/vagen-legacy)

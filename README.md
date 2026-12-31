@@ -76,8 +76,8 @@ We frame multi-turn VLM agentic tasks as a Partially Observable Markov Decision 
 - Enhanced environment framework for easier creation of custom environments
 - New service architecture for efficient distributed training
 - Check out our new guides:
-  - [Creating Environments](./docs/envs/create-env.md): New environment protocal.
-  - [Creating Services](./docs/envs/create-service.md): We now support hosting environments in a separate process
+  - [Creating Environments](https://vagen.readthedocs.io/en/vagen-legacy/envs/create-env/): New environment protocal.
+  - [Creating Services](https://vagen.readthedocs.io/en/vagen-legacy/envs/create-service/): We now support hosting environments in a separate process
 
 **[2025/03]** We release VAGEN, a multi-turn reinforcement learning framework for training VLM Agents!
 
@@ -190,7 +190,7 @@ You can follow the Sokoban examples as templates:
 
 Write your training script based on:
 
-* [`examples/train/sokoban/train_ppo_qwen25vl3b.sh`](examples/train/sokoban/train/train_ppo_qwen25vl3b.sh)
+* [`examples/train/sokoban/train_ppo_qwen25vl3b.sh`](examples/train/sokoban/train_ppo_qwen25vl3b.sh)
 
 
 ## More Customization
