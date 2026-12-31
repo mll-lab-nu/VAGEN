@@ -63,7 +63,7 @@
 
 
 ## News
-**[2026/08]** Moved to verl 0.9.0 and split the environment and harness layers. The previous codebase is tagged [`vagen-lite-verl-v0.6.1-final`](https://github.com/mll-lab-nu/VAGEN/tree/vagen-lite-verl-v0.6.1-final).
+**[2026/08]** Moved to verl 0.9.0 and split the environment and harness layers.
 
 **[2026/02]** `main` is now VAGEN-Lite. The previous full-featured release is tagged [`vagen-legacy`](https://github.com/mll-lab-nu/VAGEN/tree/refs/tags/vagen-legacy).
 
