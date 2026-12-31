@@ -1,0 +1,17 @@
+<svg viewBox="0 0 1000 384" role="img" aria-labelledby="loop-t">
+<title id="loop-t">A dataset row becomes an environment. The harness plays the episode through the client and the rollout engine. The conversation becomes training rows, an estimator assigns credit, and the PPO update syncs new weights to the engine.</title>
+<defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" class="tip"/></marker></defs>
+<g class="zone"><rect x="10" y="10" width="980" height="162" rx="14"/><text x="30" y="37">Rollout: one episode, many turns</text></g>
+<g class="zone"><rect x="398" y="224" width="592" height="150" rx="14"/><text x="414" y="251">Update: per batch</text></g>
+<g class="node"><rect x="30" y="56" width="164" height="94" rx="8"/><text class="t" x="44" y="82">Dataset</text><text x="44" y="105">YAML entries turn</text><text x="44" y="123">into seeded episodes</text></g>
+<g class="node"><rect x="222" y="56" width="164" height="94" rx="8"/><text class="t" x="236" y="82">Environment</text><text x="236" y="105">reset, step, reward</text><text x="236" y="123">and a turn limit</text></g>
+<g class="node key"><rect x="414" y="56" width="164" height="94" rx="8"/><text class="t" x="428" y="82">Harness</text><text x="428" y="105">chooses what the</text><text x="428" y="123">model sees each turn</text></g>
+<g class="node"><rect x="606" y="56" width="164" height="94" rx="8"/><text class="t" x="620" y="82">Client</text><text x="620" y="105">model adapter, token</text><text x="620" y="123">ids and logprobs</text></g>
+<g class="node"><rect x="798" y="56" width="174" height="94" rx="8"/><text class="t" x="812" y="82">Rollout engine</text><text x="812" y="105">SGLang or vLLM, in</text><text x="812" y="123">verl's agent loop</text></g>
+<g class="node opt"><rect x="222" y="268" width="164" height="88" rx="8"/><text class="t" x="236" y="294">State reward</text><text x="236" y="317">scores perception</text><text x="236" y="335">and prediction</text></g>
+<g class="node"><rect x="414" y="268" width="164" height="88" rx="8"/><text class="t" x="428" y="294">Rows</text><text x="428" y="317">tokens, masks and</text><text x="428" y="335">per-token rewards</text></g>
+<g class="node key"><rect x="606" y="268" width="164" height="88" rx="8"/><text class="t" x="620" y="294">Estimator</text><text x="620" y="317">carries credit across</text><text x="620" y="335">the episode's turns</text></g>
+<g class="node"><rect x="798" y="268" width="174" height="88" rx="8"/><text class="t" x="812" y="294">PPO update</text><text x="812" y="317">verl trains the actor</text><text x="812" y="335">and the critic</text></g>
+<g class="edge"><path d="M194 103H221" marker-end="url(#ah)"/><path d="M387 103H413" marker-start="url(#ah)" marker-end="url(#ah)"/><path d="M579 103H605" marker-start="url(#ah)" marker-end="url(#ah)"/><path d="M771 103H797" marker-start="url(#ah)" marker-end="url(#ah)"/><path d="M688 150V198H556V267" marker-end="url(#ah)"/><path d="M578 312H605" marker-end="url(#ah)"/><path d="M770 312H797" marker-end="url(#ah)"/><path d="M944 268V151" marker-end="url(#ah)"/><path class="dash" d="M304 268V151" marker-end="url(#ah)"/></g>
+<text class="lab" x="934" y="203" text-anchor="end">weight sync</text><text class="lab" x="294" y="215" text-anchor="end">optional</text>
+</svg>
