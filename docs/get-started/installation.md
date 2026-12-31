@@ -50,4 +50,4 @@ package listed and re-run the installer. If the `causal-conv1d` build fails, see
 
 Sokoban and FrozenLake need no extra setup. Navigation, PrimitiveSkill, and SpatialGym need
 an environment server or a dataset download; see
-[Built-in environments](../reference/environments.md).
+[Built-in environments](../environments/index.md).

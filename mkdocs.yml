@@ -1,76 +1,91 @@
+# Built with Zensical, which reads this file. Edit with: zensical serve
+# Build as Read the Docs does: bash scripts/build_docs.sh
 site_name: VAGEN
 site_description: Multi-turn reinforcement learning for vision-language agents
-site_url: https://vagen.readthedocs.io/
+site_url: !ENV [READTHEDOCS_CANONICAL_URL, 'https://vagen.readthedocs.io/en/latest/']
 docs_dir: docs
 strict: true
 
 repo_name: mll-lab-nu/VAGEN
 repo_url: https://github.com/mll-lab-nu/VAGEN
-edit_uri: edit/main/docs/
 
 theme:
-  name: material
-  font: false   # system fonts; no request to Google Fonts
+  variant: classic   # the Material look that docs/stylesheets/extra.css builds on
+  custom_dir: overrides
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  font: false   # fonts are served from docs/assets/fonts; no request to Google Fonts
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
+        icon: material/weather-night
+        name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/brightness-4
-        name: Switch to light mode
+        icon: material/weather-sunny
+        name: Light mode
   features:
     - navigation.instant
     - navigation.tracking
-    - navigation.tabs
     - navigation.sections
-    - navigation.path
+    - navigation.expand   # every group in the left bar stays open
     - navigation.top
     - navigation.footer
-    - toc.follow
     - search.suggest
     - search.highlight
     - content.code.copy
     - content.code.annotate
     - content.tabs.link
-    - content.action.edit
 
-extra:
-  social:
-    - icon: fontawesome/brands/github
-      link: https://github.com/mll-lab-nu/VAGEN
+extra_css:
+  - stylesheets/extra.css
 
 nav:
-  - Home: index.md
-  - Get Started:
-      - Installation: get-started/installation.md
+  - Overview: index.md
+  - Get started:
+      - Install: get-started/installation.md
       - Quickstart: get-started/quickstart.md
-  - Concepts:
-      - Overview: concepts/overview.md
-      - Context Policies: concepts/context-policies.md
-      - Advantage Estimators: concepts/advantage-estimators.md
+  - Environments:
+      - All environments: environments/index.md
+      - Sokoban: environments/sokoban.md
+      - FrozenLake: environments/frozenlake.md
+      - Navigation: environments/navigation.md
+      - PrimitiveSkill: environments/primitive-skill.md
+      - SpatialGym: environments/spatial-gym.md
+      - Remote environments: environments/remote.md
+  - Recipes:
+      - All recipes: recipes/index.md
+      - Algorithms:
+          - PPO: recipes/ppo.md
+          - GRPO: recipes/grpo.md
+          - Bi-level GAE: recipes/bi-level-gae.md
+      - Reward and context:
+          - State reward: guides/state-reward.md
+          - Long episodes: recipes/long-episodes.md
   - Guides:
       - Training: guides/training.md
-      - State Reward: guides/state-reward.md
-      - Models: guides/models.md
+      - Model families: guides/models.md
       - Evaluation: guides/evaluation.md
-      - Async Training: guides/async-training.md
-  - Customize:
-      - Environment: customize/environment.md
-      - Harness: customize/harness.md
-      - Filter: customize/filter.md
-      - Metric: customize/metric.md
+      - Async training: guides/async-training.md
+  - Extending:
+      - Add an environment: customize/environment.md
+      - Add a harness: customize/harness.md
+      - Add a filter: customize/filter.md
+      - Add a metric: customize/metric.md
+  - Concepts:
+      - The training loop: concepts/overview.md
+      - Context policies: concepts/context-policies.md
+      - Advantage estimators: concepts/advantage-estimators.md
   - Reference:
       - Configuration: reference/configuration.md
       - Dataset YAML: reference/dataset.md
-      - Environments: reference/environments.md
+      - Response formats: reference/response-formats.md
       - Troubleshooting: reference/troubleshooting.md
 
 markdown_extensions:
@@ -86,12 +101,15 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: docs/assets
+      check_paths: true
   - pymdownx.superfences
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.emoji:
-      emoji_index: !!python/name:material.extensions.emoji.twemoji
-      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
 
 plugins:
   - search
@@ -105,3 +123,4 @@ plugins:
         custom-environment.md: customize/environment.md
         custom-filter.md: customize/filter.md
         custom-metric.md: customize/metric.md
+        reference/environments.md: environments/index.md

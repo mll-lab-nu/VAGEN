@@ -7,7 +7,7 @@ training validation score on the same seeds.
 
 Each environment has a `config.yaml` and launchers under `examples/evaluate/<env>/`.
 Navigation and PrimitiveSkill also need a running environment server, and SpatialGym its
-dataset; see [Environments](../reference/environments.md).
+dataset; see [Environments](../environments/index.md).
 
 ## Evaluate a pretrained or hosted model
 

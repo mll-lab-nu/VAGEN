@@ -25,7 +25,7 @@ so a perfect description earns the full `reward` and a chance-level one earns no
 - **Format.** The environment must run `prompt_format: wm` (or `wm_think` for a
   native-thinking model), and the whole response must be well-formed: `<perception>`,
   `<reasoning>`, `<prediction>`, `<answer>`, in order, each once
-  ([response-format rules](../reference/environments.md#response-format-rules)). A
+  ([response-format rules](../reference/response-formats.md#response-format-rules)). A
   malformed turn earns no state reward. Only the final sections count; drafts inside a
   closed `<think>...</think>` are ignored.
 - **Credit and metrics.** Each score lands on the last token of its section
