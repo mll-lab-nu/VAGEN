@@ -1,3 +1,4 @@
+# Built with Zensical, which reads this file: zensical serve, zensical build --strict
 site_name: VAGEN
 site_description: Multi-turn reinforcement learning for vision-language agents
 site_url: !ENV [READTHEDOCS_CANONICAL_URL, 'https://vagen.readthedocs.io/en/latest/']
@@ -9,7 +10,7 @@ repo_url: https://github.com/mll-lab-nu/VAGEN
 edit_uri: edit/main/docs/
 
 theme:
-  name: material
+  variant: classic   # the Material look that docs/stylesheets/extra.css builds on
   custom_dir: overrides
   logo: assets/logo.svg
   favicon: assets/logo.svg
@@ -98,8 +99,8 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.emoji:
-      emoji_index: !!python/name:material.extensions.emoji.twemoji
-      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
 
 plugins:
   - search

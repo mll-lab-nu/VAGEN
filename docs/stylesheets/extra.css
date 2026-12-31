@@ -1,4 +1,4 @@
-/* VAGEN docs theme, on top of Material for MkDocs.
+/* VAGEN docs theme, on top of the classic variant of Zensical.
    Colours come from the Sokoban frames: agent green, box yellow, floor black. */
 
 @font-face { font-family: Sora; src: url("../assets/fonts/sora.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
@@ -91,8 +91,9 @@ html { font-size: 125% !important; }              /* one text size on every scre
 .md-header, .md-header--shadow { box-shadow: none; border-bottom: 1px solid var(--vg-line); }
 .md-header__title { font-weight: 700; letter-spacing: -.03em; }
 .md-header__button.md-logo :is(img, svg) { width: 1.6rem; height: 1.6rem; }
-.md-search__form, .md-search__form:hover { border-radius: 8px; background: var(--vg-panel); }
-.md-search__input::placeholder, .md-search__input ~ .md-search__icon { color: var(--vg-muted); }
+.md-search__button { background: var(--vg-panel); color: var(--vg-muted); font-size: .72rem; }
+.md-search__button:hover { background: var(--vg-panel); color: var(--vg-ink); }
+.md-search__button::after { background: var(--md-accent-fg-color--transparent); color: var(--vg-muted); }
 .md-nav { font-size: .72rem; }
 .md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--vg-green); font-weight: 600; }
 .md-footer, .md-footer-meta { background: var(--vg-panel); color: var(--vg-ink); }
@@ -112,9 +113,8 @@ html { font-size: 125% !important; }              /* one text size on every scre
   .md-header__topic + .md-header__topic { display: none; }
   .md-header__option .md-header__button { margin: 0; padding: .1rem; }
   .md-header .md-search { order: 3; flex: 0 0 100%; padding: 0; }
-  .md-header .md-search__inner { float: none; width: 100% !important; padding: 0; }
-  .md-header .md-search__form { background: var(--vg-card); border: 1px solid var(--vg-line); }
-  .md-header .md-search__output { width: 34rem; border-radius: 8px; }
+  .md-header .md-search__button { width: 100%; background: var(--vg-card); border: 1px solid var(--vg-line); border-radius: 8px; }
+  .md-header .md-search__button:hover { border-color: var(--vg-line-strong); }
   .md-header__source { order: 4; width: 100%; max-width: none; margin: 0 !important; }
   .md-header__source .md-source { height: 1.5rem; padding: 0; font-size: .68rem; color: var(--vg-muted); }
   .md-header__source .md-source__icon { width: 1.2rem; height: 1.5rem; }
