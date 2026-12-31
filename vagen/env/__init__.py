@@ -52,17 +52,6 @@ except ImportError:
 
 
 try:
-    from .alfworld import ALFWorldEnv, ALFWorldEnvConfig, ALFWorldService, ALFWorldServiceConfig
-    REGISTERED_ENV["alfworld"] = {
-        "env_cls": ALFWorldEnv,
-        "config_cls": ALFWorldEnvConfig,
-        "service_cls": ALFWorldService,
-        "service_config_cls": ALFWorldServiceConfig
-    }
-except ImportError:
-    pass
-
-try:
     from .blackjack import BlackjackEnv, BlackjackEnvConfig, BlackjackService, BlackjackServiceConfig
     REGISTERED_ENV["blackjack"] = {
         "env_cls": BlackjackEnv,
