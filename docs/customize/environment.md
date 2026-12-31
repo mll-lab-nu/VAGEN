@@ -1,6 +1,6 @@
 # Custom environment
 
-Add your own multi-turn task when the [built-in environments](../reference/environments.md)
+Add your own multi-turn task when the [built-in environments](../environments/index.md)
 do not cover it. You write one async class, register it by name, and point a dataset YAML
 at it. Training and evaluation build the environment the same way.
 
@@ -107,7 +107,7 @@ with `await asyncio.to_thread(...)` so it does not stall other episodes.
 `vagen/envs/_common/response_format.py` holds the parsers every built-in environment uses:
 `parse_free_think_sections`, `parse_wm_sections` (the `WM_FORMAT` shape), and
 `parse_answer_sections`. Their exact rules are in
-[Response-format rules](../reference/environments.md#response-format-rules).
+[Response-format rules](../reference/response-formats.md#response-format-rules).
 
 `parse_actions(response, parsers, prompt_format, action_sep, max_actions)` returns
 `actions` (lower-cased), `format_correct`, and the section contents (`perception_content`,
@@ -188,7 +188,7 @@ if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000, workers=1)
 ```
 
-Then name the [`RemoteEnv`](../reference/environments.md#remoteenv) client in your dataset
+Then name the [`RemoteEnv`](../environments/remote.md) client in your dataset
 YAML. It consumes its own keys and forwards every other `config:` key to `create_env`:
 
 ```yaml
