@@ -4,9 +4,12 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.12"
-
-mkdocs:
-  configuration: mkdocs.yml
+  jobs:
+    build:
+      html:
+        - zensical build --strict
+        - mkdir -p $READTHEDOCS_OUTPUT/html
+        - cp -r site/. $READTHEDOCS_OUTPUT/html/
 
 python:
   install:

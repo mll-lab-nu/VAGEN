@@ -7,7 +7,9 @@ assign credit across turns.
 
 ## Dataflow
 
-![VAGEN dataflow from dataset YAML through environment, harness and rollout engine to the PPO update](../assets/dataflow.svg)
+<div class="vg-loop" tabindex="0" role="group" aria-label="Diagram of the VAGEN training loop">
+--8<-- "loop.svg"
+</div>
 
 1. **Dataset.** `AgenticDataset` expands each `envs[]` entry of `data.train_files` /
    `data.val_files` into seeded rows. See [Dataset YAML](../reference/dataset.md).

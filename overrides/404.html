@@ -1,0 +1,13 @@
+{% extends "main.html" %}
+
+{% block content %}
+<div class="vg-lost">
+  <h1>This page does not exist</h1>
+  <p>The docs were reorganized, so an old link may have moved. Search for it, or start from one of these pages.</p>
+  <ul>
+    <li><a href="{{ 'index.html' | url }}">Home</a></li>
+    <li><a href="{{ ('get-started/quickstart' ~ ('/' if config.use_directory_urls else '.html')) | url }}">Quickstart</a></li>
+    <li><a href="https://vagen.readthedocs.io/en/vagen-legacy/">VAGEN-Legacy documentation</a></li>
+  </ul>
+</div>
+{% endblock %}

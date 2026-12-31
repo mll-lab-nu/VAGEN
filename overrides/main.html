@@ -1,0 +1,11 @@
+{#- Base template of every page: social preview tags on top of Material's. -#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% set title = page.title ~ " - " ~ config.site_name if page and page.title and not page.is_homepage else config.site_name %}
+  {% set summary = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ title | striptags }}">
+  <meta property="og:description" content="{{ summary }}">
+  {% if page and page.canonical_url %}<meta property="og:url" content="{{ page.canonical_url }}">{% endif %}
+{% endblock %}
