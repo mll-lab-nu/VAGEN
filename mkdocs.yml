@@ -32,8 +32,6 @@ nav:
   - Environments:
       - Create Environment: envs/create-env.md
       - Create Service: envs/create-service.md
-  - Experiments:
-      - Reproduce Experiments: reproduce-exp.md
 
 # Copyright footer
 copyright: Copyright © 2025, VAGEN Team
