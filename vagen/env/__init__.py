@@ -52,17 +52,6 @@ except ImportError:
 
 
 try:
-    from .alfworld import ALFWorldEnv, ALFWorldEnvConfig, ALFWorldService, ALFWorldServiceConfig
-    REGISTERED_ENV["alfworld"] = {
-        "env_cls": ALFWorldEnv,
-        "config_cls": ALFWorldEnvConfig,
-        "service_cls": ALFWorldService,
-        "service_config_cls": ALFWorldServiceConfig
-    }
-except ImportError:
-    pass
-
-try:
     from .crossview import CrossViewEnv, CrossViewEnvConfig
     REGISTERED_ENV["crossview"] = {
         "env_cls": CrossViewEnv,
