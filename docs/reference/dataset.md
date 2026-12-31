@@ -44,7 +44,7 @@ Put several entries in one file to train on a mixture; each keeps its own seeds,
 | `max_env_response_per_turn` | `2048` | Ceiling on one observation, in tokens with images expanded; a longer observation's text is cut. |
 | `thinking_token_budget` | `null` | Tokens allowed inside a native thinking block before the engine forces `</think>`. See [Models](../guides/models.md#per-turn-budgets). |
 | `stop_strings` | `["</answer>"]` | Strings that end a turn; the match stays in the response. `[]` disables. |
-| `config` | `{}` | Environment settings ([Built-in environments](environments.md)); `state_reward` is read by VAGEN ([State reward](../guides/state-reward.md)). |
+| `config` | `{}` | Environment settings ([Built-in environments](../environments/index.md)); `state_reward` is read by VAGEN ([State reward](../guides/state-reward.md)). |
 
 Any other key is an error. Evaluation configs use the same list with a few extra fields such
 as `tag_id`; see [Evaluation](../guides/evaluation.md). To change `config` keys from the

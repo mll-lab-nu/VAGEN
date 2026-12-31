@@ -110,7 +110,7 @@ Environments (`vagen/configs/env_registry.yaml`): `Sokoban`, `FrozenLake`, `Spat
 All environments expect
 `<perception>...</perception><reasoning>...</reasoning><prediction>...</prediction><answer>...</answer>`,
 or the compact `<think>...</think><answer>...</answer>`; see
-[Environments](docs/reference/environments.md).
+[Environments](docs/environments/index.md).
 
 
 ## Quick Start

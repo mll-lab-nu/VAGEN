@@ -40,7 +40,7 @@ model writes:
   thinking followed by `<answer>`. Both accept a response that starts at `</think>`.
 
 `wm_think` exists only on Sokoban; other environments use `free_think` for native thinking.
-See [prompt formats](../reference/environments.md#prompt-formats).
+See [prompt formats](../reference/response-formats.md#prompt-formats).
 
 ### Per-turn budgets
 

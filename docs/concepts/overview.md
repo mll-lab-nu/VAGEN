@@ -1,4 +1,4 @@
-# Overview
+# The training loop
 
 VAGEN turns verl's single-turn PPO pipeline into a multi-turn agent trainer. verl owns the
 distributed actor, critic, and rollout engine; VAGEN supplies the environments, the agent
@@ -7,7 +7,7 @@ assign credit across turns.
 
 ## Dataflow
 
-<div class="vg-loop" tabindex="0" role="group" aria-label="Diagram of the VAGEN training loop">
+<div class="vg-diagram" tabindex="0" role="group" aria-label="Diagram of the VAGEN training loop">
 --8<-- "loop.svg"
 </div>
 

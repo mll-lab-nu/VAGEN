@@ -13,6 +13,6 @@ build:
       - .venv/bin/python -m pip install -r docs/requirements.txt
     build:
       html:
-        - .venv/bin/zensical build --strict
+        - ZENSICAL=.venv/bin/zensical bash scripts/build_docs.sh
         - mkdir -p $READTHEDOCS_OUTPUT/html
         - cp -r site/. $READTHEDOCS_OUTPUT/html/
