@@ -1,8 +1,16 @@
+# The *_train sets have 1200 tasks each, in scenes that base and common_sense do not use.
 env1:
     env_name: navigation  
     env_config:
         render_mode: "vision"
+        eval_set: base_train
     train_size: 10000  
+    test_size: 0
+
+env2:
+    env_name: navigation  
+    env_config:
+        render_mode: "vision"
+        eval_set: base
+    train_size: 0  
     test_size: 128
-
-

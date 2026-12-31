@@ -65,10 +65,7 @@ class FrozenLakeEnv(BaseEnv):
             random_map = np.asarray(copy.deepcopy(self.config.desc), dtype="c")
             
         # Initialize the underlying Gymnasium environment
-        self.gym_env = GymFrozenLakeEnv(
-            desc=random_map,
-            is_slippery=self.config.is_slippery
-        )
+        self.gym_env = self._make_gym_env(random_map)
         
         # Initialize episode state
         self.total_reward = 0
@@ -79,6 +76,9 @@ class FrozenLakeEnv(BaseEnv):
         self.format_prompt_func = format_prompt[self.config.prompt_format]
         
         self.parse_func = PARSE_FUNC_MAP[self.config.prompt_format]
+
+    def _make_gym_env(self, desc):
+        return GymFrozenLakeEnv(desc=desc, is_slippery=self.config.is_slippery)
 
     def reset(self, seed=None):
         """
@@ -99,6 +99,11 @@ class FrozenLakeEnv(BaseEnv):
         """
         with NoLoggerWarnings():
             with set_seed(seed):
+                if seed is not None and self.config.desc is None:
+                    # the seed decides the map, so that a dataset seed is a fixed task
+                    self.gym_env = self._make_gym_env(
+                        generate_random_map(size=self.config.size, p=self.config.p, seed=seed)
+                    )
                 self.gym_env.reset(seed=seed)
         self.total_reward = 0
         return self._render(init_obs=True), {}
