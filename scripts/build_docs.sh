@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-"${ZENSICAL:-zensical}" build --strict
+"${ZENSICAL:-zensical}" build --strict --clean
 
 css=(site/assets/stylesheets/classic/main.*.css)
 js=(site/assets/javascripts/bundle.*.js)

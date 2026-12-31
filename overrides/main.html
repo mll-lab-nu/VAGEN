@@ -1,12 +1,13 @@
 {#- Base template of every page: social preview tags on top of Material's. -#}
 {% extends "base.html" %}
 
+{#- Zensical 0.1.8 does not set page.is_homepage; compare addresses instead. -#}
 {% block htmltitle %}
-  {% if page and page.is_homepage %}<title>{{ config.site_name }} documentation</title>{% else %}{{ super() }}{% endif %}
+  {% if page and page.canonical_url == config.site_url %}<title>{{ config.site_name }} documentation</title>{% else %}{{ super() }}{% endif %}
 {% endblock %}
 
 {% block extrahead %}
-  {% set title = page.title ~ " - " ~ config.site_name if page and page.title and not page.is_homepage else config.site_name %}
+  {% set title = page.title ~ " - " ~ config.site_name if page and page.title and page.canonical_url != config.site_url else config.site_name %}
   {% set summary = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
   <meta property="og:type" content="website">
   <meta property="og:title" content="{{ title | striptags }}">
