@@ -209,12 +209,8 @@ def _finish_reason(metrics: Dict[str, Any]) -> Optional[str]:
     return reason
 
 
-def _purge_error_rollouts(dump_dir: Optional[str], *, tags: set) -> None:
-    """Remove previous error rollouts of ``tags`` so reruns start clean.
-
-    ``tags`` is required: one dump dir can hold several tags (navigation has three), and
-    an unscoped purge would discard results nobody asked to rerun.
-    """
+def _purge_error_rollouts(dump_dir: Optional[str], *, tags: set, model: str) -> None:
+    """Remove only errors belonging to this run's tags and model."""
     if not dump_dir or not os.path.isdir(dump_dir):
         return
     for tag_entry in os.scandir(dump_dir):
@@ -225,11 +221,7 @@ def _purge_error_rollouts(dump_dir: Optional[str], *, tags: set) -> None:
                 continue
             metrics_path = os.path.join(rollout_entry.path, "metrics.json")
             if not os.path.isfile(metrics_path):
-                try:
-                    shutil.rmtree(rollout_entry.path, ignore_errors=False)
-                    logger.info("Removed rollout without metrics: %s", rollout_entry.path)
-                except Exception:
-                    logger.warning("Failed to remove rollout without metrics: %s", rollout_entry.path)
+                # Metrics are written last. Another model may still be dumping this rollout.
                 continue
             try:
                 with open(metrics_path, "r", encoding="utf-8") as f:
@@ -237,6 +229,8 @@ def _purge_error_rollouts(dump_dir: Optional[str], *, tags: set) -> None:
             except Exception:
                 continue
 
+            if str(metrics.get("model") or "") != str(model):
+                continue
             if _finish_reason(metrics) in NORMAL_FINISH_REASONS:
                 continue
 
@@ -591,7 +585,7 @@ def main() -> None:
                     logger.warning("could not clear %s: %s", path, exc)
     if resume_mode != "off":
         logger.info("Resume mode=%s; pruning error rollouts under %s", resume_mode, dump_dir)
-        _purge_error_rollouts(dump_dir, tags=tags)
+        _purge_error_rollouts(dump_dir, tags=tags, model=model)
         _refresh_tag_summaries(dump_dir, model=model, tags=tags)
 
     completed_index: Dict[Tuple[str, int, Union[int, str], str], str] = {}

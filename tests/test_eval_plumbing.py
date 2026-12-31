@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 
 import pytest
 
@@ -169,13 +170,13 @@ def test_resume_matches_a_rollout_to_its_own_model_and_no_other(tmp_path):
         "A's numbers reprinted under B's name")
 
 
-def _error_rollout(tag_dir, name="0-deadbeef"):
+def _error_rollout(tag_dir, name="0-deadbeef", model="m-A"):
     """A rollout the purge is entitled to delete: an error, so it will be rerun."""
     d = tag_dir / name
     d.mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps(
         {"finish_reason": "error", "env_name": "Stub", "seed": 9, "tag_id": "x",
-         "model": "m-A"}), encoding="utf-8")
+         "model": model}), encoding="utf-8")
     return d
 
 
@@ -192,9 +193,38 @@ def test_the_purge_clears_only_the_tags_this_run_writes(tmp_path):
     keep = _error_rollout(tmp_path / "tag_keep")
     rerun = _error_rollout(tmp_path / "tag_rerun")
 
-    _purge_error_rollouts(str(tmp_path), tags={"tag_rerun"})
+    _purge_error_rollouts(str(tmp_path), tags={"tag_rerun"}, model="m-A")
     assert not rerun.is_dir(), "the tag this run does write was not cleared"
     assert keep.is_dir(), "a tag this run does not touch was purged"
+
+
+def test_default_resume_keeps_other_models_and_in_progress_dumps(tmp_path, monkeypatch):
+    from vagen.evaluation import cli
+
+    tag = tmp_path / "rollouts" / "tag_x"
+    rerun = _error_rollout(tag, "failed-a")
+    other = _error_rollout(tag, "failed-b", model="m-B")
+    unknown = _error_rollout(tag, "unattributed", model=None)
+    # The workflow writes raw responses before metrics. This may be another live job.
+    pending = tag / "in-progress"
+    pending.mkdir()
+    (pending / "raw_responses.json").write_text("[]", encoding="utf-8")
+
+    config = tmp_path / "eval.yaml"
+    config.write_text(json.dumps({
+        "run": {"backend": BACKEND},
+        "backends": {BACKEND: {"model": "m-A"}},
+        "envs": [{"name": "Stub", "n_envs": 1, "seed_list": [9], "tag_id": "x"}],
+    }), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["eval", "--config", str(config)])
+    monkeypatch.setattr(cli, "get_env_cls", lambda name: _Env)
+    cli.main()
+
+    assert not rerun.exists()
+    assert _read_json(other / "metrics.json")["model"] == "m-B"
+    assert (unknown / "metrics.json").is_file()
+    assert (pending / "raw_responses.json").is_file()
+    assert _read_json(tag / "summary.json")["n_episodes"] == 1
 
 
 def test_the_startup_refresh_does_not_zero_another_model_s_summary(tmp_path):
