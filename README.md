@@ -71,8 +71,6 @@
 
 **[2025/09]** VAGEN is accepted at NeurIPS 2025.
 
-**[2025/04]** Modular environments and services: see [Creating Environments](./docs/customize/environment.md) and [Creating Services](./vagen/envs/_common/remote/README.md) (environments hosted in a separate process).
-
 **[2025/03]** Released VAGEN.
 
 ## Installation
