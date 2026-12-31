@@ -93,7 +93,8 @@ class PatchedSokobanEnv(SokobanEnv):
             except (RuntimeError, RuntimeWarning) as e:
                 print("[SOKOBAN] Runtime Error/Warning: {}".format(e))
                 print("[SOKOBAN] Retry . . .")
-            seed = abs(hash(str(seed))) % (2 ** 32) if seed is not None else None
+            # not hash(str(seed)): it differs between processes, so one seed would give different rooms
+            seed = (1664525 * int(seed) + 1013904223) % (2 ** 32) if seed is not None else None
         if not find_solution:
             print(f"Max tries reached: {reset_seed_max_tries}, using map with action seq len {action_seq_len}")
                 

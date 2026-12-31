@@ -1,3 +1,4 @@
+# These seeds are not in the train or val ranges of examples/train. The range is inclusive.
 defaults:
   - ../../../vagen/configs/eval_default
 
@@ -7,7 +8,7 @@ envs:
   - name: FrozenLake
     n_envs: 128
     tag_id: frozenlake_test
-    seed: [0,128,1]
+    seed: [20000,20127,1]
     max_turns: 5
     response_length_per_turn: 512
     config:

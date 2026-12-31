@@ -1,3 +1,4 @@
+# These seeds are not in the train or val ranges of examples/train. The range is inclusive.
 defaults:
   - ../../../vagen/configs/eval_default
 
@@ -10,7 +11,7 @@ envs:
   - name: RemoteEnv
     n_envs: 16
     tag_id: primitive_skill_align_two_cube
-    seed: [0, 16, 1]
+    seed: [20000, 20015, 1]
     max_turns: 5
     config:
       base_urls: "http://localhost:8000"
@@ -31,7 +32,7 @@ envs:
   - name: RemoteEnv
     n_envs: 16
     tag_id: primitive_skill_place_two_cube
-    seed: [0, 16, 1]
+    seed: [20000, 20015, 1]
     max_turns: 5
     config:
       base_urls: "http://localhost:8000"
@@ -52,7 +53,7 @@ envs:
   - name: RemoteEnv
     n_envs: 16
     tag_id: primitive_skill_stack_three_cube
-    seed: [0, 16, 1]
+    seed: [20000, 20015, 1]
     max_turns: 5
     config:
       base_urls: "http://localhost:8000"
@@ -73,7 +74,7 @@ envs:
   - name: RemoteEnv
     n_envs: 16
     tag_id: primitive_skill_put_apple_in_drawer
-    seed: [0, 16, 1]
+    seed: [20000, 20015, 1]
     max_turns: 5
     config:
       base_urls: "http://localhost:8000"

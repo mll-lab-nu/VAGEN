@@ -4,7 +4,7 @@ defaults:
 # Before running eval, start the navigation server:
 #   python -m vagen.envs.navigation.serve --port 8000
 #
-# Each eval_set has 60 tasks. seed=[0,60,1] covers all tasks once.
+# Each eval_set has 60 tasks. seed=[0,59,1] covers all tasks once.
 
 fileroot: ${oc.env:HOME}/projects/vagen
 
@@ -12,7 +12,7 @@ envs:
   - name: RemoteEnv
     n_envs: 60
     tag_id: navigation_base
-    seed: [0, 60, 1]
+    seed: [0, 59, 1]
     max_turns: 10
     config:
       base_urls: "http://localhost:8000"
@@ -29,7 +29,7 @@ envs:
   - name: RemoteEnv
     n_envs: 60
     tag_id: navigation_common_sense
-    seed: [0, 60, 1]
+    seed: [0, 59, 1]
     max_turns: 10
     config:
       base_urls: "http://localhost:8000"
@@ -46,7 +46,7 @@ envs:
   - name: RemoteEnv
     n_envs: 60
     tag_id: navigation_long_horizon
-    seed: [0, 60, 1]
+    seed: [0, 59, 1]
     max_turns: 10
     config:
       base_urls: "http://localhost:8000"

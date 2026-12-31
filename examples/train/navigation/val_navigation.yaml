@@ -1,8 +1,8 @@
 envs:
   - name: RemoteEnv
-    n_envs: 30
+    n_envs: 60
     data_source: navigation
-    seed: [30, 60, 1]
+    seed: [1, 60, 1]
     max_turns: 10
     response_length_per_turn: 512
     config:
