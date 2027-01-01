@@ -21,40 +21,47 @@ def sanitize_for_json(obj: Any, *, max_depth: int = 1000, _active: set[int] | No
         return obj if math.isfinite(obj) else _REPLACEMENT
     if _depth > max_depth:
         return _REPLACEMENT
-    try:
-        import numpy as np
-        if isinstance(obj, np.generic):
-            return sanitize_for_json(obj.item(), max_depth=max_depth, _active=_active,
-                                     _depth=_depth + 1)
-        if isinstance(obj, np.ndarray):
-            return sanitize_for_json(obj.tolist(), max_depth=max_depth, _active=_active,
-                                     _depth=_depth + 1)
-    except ImportError:
-        pass
     if isinstance(obj, (bytes, bytearray, memoryview)):
         return _REPLACEMENT
-    if not isinstance(obj, (dict, list, tuple, set)):
-        if not hasattr(obj, "__dict__"):
-            try:
-                json.dumps(obj)
-                return obj
-            except Exception:
-                return _REPLACEMENT
-        try:
-            obj = dict(vars(obj))
-        except Exception:
-            return _REPLACEMENT
 
-    # Only an object on the current path is a cycle; one shared by two siblings is not.
+    # Track the original object before vars() or tolist() creates a fresh container.
+    # Only a reference on the current path is a cycle, not one shared by two siblings.
     _active = set() if _active is None else _active
-    if id(obj) in _active:
+    identity = id(obj)
+    if identity in _active:
         return _REPLACEMENT
-    _active.add(id(obj))
+    _active.add(identity)
     try:
         def clean(v):
             return sanitize_for_json(v, max_depth=max_depth, _active=_active, _depth=_depth + 1)
+
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        if np is not None and isinstance(obj, np.generic):
+            value = obj.item()
+            # longdouble and clongdouble have no lossless native scalar for item().
+            if type(value) is type(obj):
+                return clean(float(obj)) if isinstance(obj, np.floating) else _REPLACEMENT
+            return clean(value)
+        if np is not None and isinstance(obj, np.ndarray):
+            return clean(obj.tolist())
+        if isinstance(obj, (list, tuple, set)):
+            return [clean(x) for x in obj]
         if isinstance(obj, dict):
-            return {k if isinstance(k, str) else str(k): clean(v) for k, v in obj.items()}
-        return [clean(x) for x in obj]
+            fields = obj
+        else:
+            if not hasattr(obj, "__dict__"):
+                try:
+                    json.dumps(obj)
+                    return obj
+                except Exception:
+                    return _REPLACEMENT
+            try:
+                fields = dict(vars(obj))
+            except Exception:
+                return _REPLACEMENT
+        return {k if isinstance(k, str) else str(k): clean(v) for k, v in fields.items()}
     finally:
-        _active.discard(id(obj))
+        _active.discard(identity)
